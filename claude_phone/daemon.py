@@ -84,8 +84,8 @@ def is_goodbye(text: str, language: str, first_turn: bool = False) -> bool:
     text = text.strip()
     if first_turn and re.match(r"(?:salut|hello|hi|hey|coucou|bonjour)\b", text, re.I):
         return False
-    rx = FAREWELL.get(language) or FAREWELL["en"]
-    return bool(rx.search(text))
+    # Every language's goodbyes: a French speaker says "bye" too.
+    return any(rx.search(text) for rx in (FAREWELL.get(language), *FAREWELL.values()) if rx)
 
 
 def project_at(ext: int) -> str | None:

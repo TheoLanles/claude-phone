@@ -390,6 +390,7 @@ def test_goodbyes():
     assert [t for t in yes if not daemon.is_goodbye(t, "fr")] == []
     assert [t for t in no if daemon.is_goodbye(t, "fr")] == []
     assert daemon.is_goodbye("Thanks, bye!", "en") and not daemon.is_goodbye("Say goodbye to the old API", "en")
+    assert daemon.is_goodbye("Merci, au revoir.", "en") and daemon.is_goodbye("Ok, bye.", "fr")
     assert not daemon.is_goodbye("Salut Claude.", "fr", first_turn=True) and daemon.is_goodbye("Salut.", "fr")
 
 
