@@ -12,3 +12,6 @@ astrundir => @@RUN@@
 astlogdir => @@HOME@@/logs/asterisk
 astsbindir => @@PREFIX@@/sbin
 [options]
+; Send real silence instead of no packets while recording or between prompts: with Opus, a gap in the stream
+; is filled with white noise by the phone's decoder.
+transmit_silence = yes

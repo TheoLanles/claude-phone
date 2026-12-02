@@ -1,0 +1,6 @@
+; Used when codecs = "opus" (codec_opus). No DTX: silence is sent as audio, so the phone doesn't fill gaps with noise.
+[opus]
+type=opus
+dtx=no
+fec=yes
+max_playback_rate=16000   ; whisper and the voices are 16 kHz or less; no need to encode more
