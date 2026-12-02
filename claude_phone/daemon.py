@@ -1018,7 +1018,8 @@ class Controller:
         if ip_address(request.remote or "0.0.0.0") not in ip_network(self.s.lan_cidr):
             raise web.HTTPForbidden()
         lg.info("phonebook %s fetched by %s", request.path, request.remote)
-        render = {"/sessions.xml": browser_xml, "/gs/phonebook.xml": grandstream_xml}.get(request.path, phonebook_xml)
+        render = browser_xml if request.path == "/sessions.xml" else (
+            grandstream_xml if request.path.startswith("/gs") else phonebook_xml)
         return web.Response(text=render(registry.all_sessions(), self.s), content_type="text/xml")
 
     async def http_whisper(self, request: web.Request) -> web.Response:
@@ -1074,6 +1075,8 @@ async def main() -> None:
     book.router.add_get("/phonebook.xml", c.http_sessions)
     book.router.add_get("/sessions.xml", c.http_sessions)
     book.router.add_get("/gs/phonebook.xml", c.http_sessions)
+    book.router.add_get("/gs", c.http_sessions)  # Remote Phonebook URL as typed, without /phonebook.xml
+    book.router.add_get("/gs/", c.http_sessions)
     book.router.add_get("/dnd/{state:on|off}", c.http_dnd)
     book_runner = web.AppRunner(book)
     await book_runner.setup()
