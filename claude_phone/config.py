@@ -95,6 +95,8 @@ class Settings:
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
     elevenlabs_model: str = "eleven_turbo_v2_5"
     # repo name -> {"provider": ..., "voice": ...}
+    whisper_words: list = field(default_factory=list)  # extra words whisper should know: ["Laters", "Proxmox"]
+    corrections: dict = field(default_factory=dict)  # heard -> meant, whole words: {"tout doux" = "todo"}
     repo_voices: dict = field(default_factory=dict)
     # Phonebook for the T31P's Directory: the one listener on the LAN, limited to lan_cidr.
     phonebook_port: int = 8766

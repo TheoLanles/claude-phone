@@ -71,6 +71,40 @@ def audio_ctx(seconds: float) -> int:
     return 0  # whole window
 
 
+# English words said in French speech. In the prompt they show whisper they're allowed (it otherwise spells them
+# the French way); the corrections catch what it still hears as French.
+FR_ANGLICISMS = ("On parle de la web app, de la todo list, de la team, du backend et du frontend, d'un bug, "
+                 "d'un fix, d'un commit, d'un push, d'un merge, d'une pull request, de la branche main, "
+                 "du build, du deploy, de la review, du meeting et du call.")
+FR_CORRECTIONS = [
+    (r"\btout[- ]?dou[xs]?\b", "todo"),
+    (r"\bto[- ]do\b", "todo"),
+    (r"\b(?:ou[eèé]+be?|w[eèé]+be?)\b", "web"),
+    (r"\bweb[- ]?ap+e?s?\b", "web app"),
+    (r"\b(la|ma|notre|ta|votre|une|cette) (?:ti+me?|tea?m+e)\b", r"\1 team"),
+    (r"\bpoule? r[ei]qu?[eéê]ste?\b", "pull request"),
+    (r"\bpou?l+ r[ei]qu?[eéê]ste?\b", "pull request"),
+    (r"\b(?:meu?r(?:d)?ge|meurdje)\b", "merge"),
+    (r"\bcomm?ite?r?\b", "commit"),
+    (r"\bdi?pl[oa]ille?\b", "deploy"),
+    (r"\bbac?k[- ]?(?:end|ende|haine)\b", "backend"),
+    (r"\bfront[- ]?(?:end|ende|haine)\b", "frontend"),
+    (r"\b(?:fit?ch[eo]u?re?|fiture)\b", "feature"),
+    (r"\bbugu?e\b", "bug"),
+]
+
+
+def corrected(text: str) -> str:
+    """English words whisper wrote the French way, then the owner's own [corrections] (heard -> meant)."""
+    s = config.load()
+    if s.language == "fr":
+        for pattern, repl in FR_CORRECTIONS:
+            text = re.sub(pattern, repl, text, flags=re.I)
+    for heard, meant in s.corrections.items():
+        text = re.sub(rf"\b{re.escape(heard)}\b", meant, text, flags=re.I)
+    return text
+
+
 def vocabulary(extra: str = "") -> str:
     """Prompt whisper with live repo and branch names (and any extra words expected) so it spells them right.
     The prompt also sets the language whisper leans to: in French it is a French sentence, without the English
@@ -81,8 +115,9 @@ def vocabulary(extra: str = "") -> str:
         for part in (sess.repo, sess.branch, sess.worktree):
             if part:
                 words.add(part.replace("-", " ").replace("/", " "))
+    words.update(s.whisper_words)
     if s.language == "fr":
-        intro = f"Salut Claude, c'est {s.owner}. Passe-moi Claude, s'il te plaît."
+        intro = f"Salut Claude, c'est {s.owner}. Passe-moi Claude, s'il te plaît. {FR_ANGLICISMS}"
         return intro + (" Sessions : " + ", ".join(sorted(words)) + "." if words else "")
     listed = [*sorted(words), *([extra] if extra else [])]
     return ("Claude Code. " + ", ".join(listed) + ".") if listed else "Claude Code."
@@ -112,4 +147,7 @@ async def transcribe(path: Path, extra: str = "") -> str:
     if _NOISE.match(text):
         lg.info("discarded noise transcript %r", text)
         return ""
-    return text
+    fixed = corrected(text)
+    if fixed != text:
+        lg.info("corrected %r -> %r", text, fixed)
+    return fixed

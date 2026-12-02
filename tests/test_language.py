@@ -106,3 +106,14 @@ def test_accented_owner_name(toml):
     assert s.owner_slug == "theo"  # tools stay call_theo / notify_theo
     assert tts.pronounce("Salut Theo, c'est fait. THEO ?", "fr_FR-upmc-medium") == "Salut Théo, c'est fait. Théo ?"
     assert tts.pronounce("Theodore", "fr_FR-upmc-medium") == "Theodore"
+
+
+def test_english_words_in_french_speech(toml):
+    from claude_phone import stt
+    toml('language = "fr"\n[corrections]\n"laterre" = "Laters"\n')
+    fix = stt.corrected
+    assert fix("Ajoute ça à la tout doux de la ouèbe app.") == "Ajoute ça à la todo de la web app."
+    assert fix("Préviens la time et fais une poule request.") == "Préviens la team et fais une pull request."
+    assert fix("Ouvre Laterre.") == "Ouvre Laters."
+    assert fix("Il est temps, c'est le comité du time code.") == "Il est temps, c'est le comité du time code."
+    assert "web app" in stt.vocabulary() and "pull request" in stt.vocabulary()
