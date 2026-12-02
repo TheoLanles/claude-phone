@@ -62,3 +62,26 @@ def test_demo_code_is_used_once():
         safe.set_next_code("1123")
     safe.set_next_code("3698")
     assert safe.take_next_code() == "3698" and safe.take_next_code() is None
+
+
+
+def test_the_guard_speaks_french(monkeypatch):
+    from claude_phone import config
+    real = config.load
+
+    def french():
+        s = real()
+        s.language = "fr"
+        return s
+    monkeypatch.setattr(config, "load", french)
+    g = safe.Game("4719")
+    assert g.guess("12") == safe.FR["WRONG_LENGTH"]
+    g.guess("4179")
+    assert g.spoken_score() == "2 bien placés, 2 mal placés."
+    g.guess("4718")
+    assert g.spoken_score() == "3 bien placés, 0 mal placé."
+    assert g.board()[0] == "COFFRE  essai 3 sur 8"
+    for _ in range(6):
+        line = g.guess("1230")
+    assert line == "Bloqué. C'était 4 7 1 9. Plus de chance au prochain casse."
+    assert all(x in sum([v if isinstance(v, list) else [v] for v in safe.FR.values()], []) for x in safe.static())

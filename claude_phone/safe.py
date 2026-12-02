@@ -21,6 +21,47 @@ SOME = ["Meh.", "Keep guessing, I've got all day.", "Is that the best you've got
 WARM = ["Warmer. Annoyingly.", "You're getting somewhere. Stop it."]
 CLOSE = ["Ooh. Close. Not that I'm nervous.", "Three in place. I'm sweating a bit."]
 WON = ["Fine. Take the money. I didn't see anything.", "How? That code was my nan's birthday."]
+LOST = "Locked out. It was {code}. Better luck next heist."
+SCORE = "{right} in place, {near} out of place."
+
+# The guard in French. English stays in the constants above (the tests and `language = "en"` use them).
+FR = {
+    "INTRO": "Personne n'ouvre ce coffre. Quatre chiffres différents, puis dièse. Vas-y, essaie.",
+    "REPEATS": "Quatre chiffres différents. C'est le règlement.",
+    "WRONG_LENGTH": "Quatre chiffres. C'est pas un numéro de téléphone.",
+    "LAST_TRY": "Dernier essai. Aucune pression.",
+    "COLD": ["Même pas tiède.", "Froid. Glacial, même.", "C'est ton code de carte bleue ? Audacieux."],
+    "SOME": ["Bof.", "Continue, j'ai toute la journée.", "C'est tout ce que t'as ?"],
+    "WARM": ["Ça chauffe. C'est agaçant.", "Tu tiens quelque chose. Arrête ça."],
+    "CLOSE": ["Oh. Pas loin. Non pas que je sois nerveux.", "Trois bien placés. Je commence à transpirer."],
+    "WON": ["Bon. Prends l'argent. J'ai rien vu.", "Comment ? C'était l'anniversaire de ma grand-mère."],
+    "LOST": "Bloqué. C'était {code}. Plus de chance au prochain casse.",
+    "SCORE": "{right} bien placé{rs}, {near} mal placé{ns}.",
+    # screen (Yealink push)
+    "OPEN": "OUVERT ! {n} essais", "BEST": "record {best}", "LOCKED": "BLOQUÉ. Code {code}",
+    "TRY": "COFFRE  essai {n} sur {of}", "RIGHT_PLACE": "bien placé", "WRONG_PLACE": "mal placé",
+    "AGAIN": "# pour rejouer",
+}
+EN = {
+    "INTRO": INTRO, "REPEATS": REPEATS, "WRONG_LENGTH": WRONG_LENGTH, "LAST_TRY": LAST_TRY, "COLD": COLD,
+    "SOME": SOME, "WARM": WARM, "CLOSE": CLOSE, "WON": WON, "LOST": LOST, "SCORE": SCORE,
+    "OPEN": "OPEN! {n} tries", "BEST": "best {best}", "LOCKED": "LOCKED. Code {code}",
+    "TRY": "SAFE  try {n} of {of}", "RIGHT_PLACE": "right place", "WRONG_PLACE": "wrong place",
+    "AGAIN": "# to play again",
+}
+
+
+def say(key: str):
+    """The guard's line(s) for key, in the configured language."""
+    return (FR if config.load().language == "fr" else EN)[key]
+
+
+def static() -> list[str]:
+    """Every fixed line, to pre-render before the first guess."""
+    return [say("INTRO"), say("REPEATS"), say("WRONG_LENGTH"), say("LAST_TRY"),
+            *say("COLD"), *say("SOME"), *say("WARM"), *say("CLOSE"), *say("WON")]
+
+
 STATIC = [INTRO, REPEATS, WRONG_LENGTH, LAST_TRY, *COLD, *SOME, *WARM, *CLOSE, *WON]
 
 
@@ -39,7 +80,12 @@ class Game:
         return self.won or len(self.tries) >= TRIES
 
     def lost_line(self) -> str:
-        return f"Locked out. It was {' '.join(self.code)}. Better luck next heist."
+        return say("LOST").format(code=" ".join(self.code))
+
+    def spoken_score(self) -> str:
+        """The last guess's score out loud, for phones that can't show the board."""
+        _, right, near = self.tries[-1]
+        return say("SCORE").format(right=right, near=near, rs="s" if right > 1 else "", ns="s" if near > 1 else "")
 
     def guess(self, g: str) -> str | None:
         """Score a guess typed on the phone. Returns the guard's line."""
@@ -47,9 +93,9 @@ class Game:
         if self.over:
             return None
         if len(g) != DIGITS:
-            return WRONG_LENGTH
+            return say("WRONG_LENGTH")
         if len(set(g)) < DIGITS:
-            return REPEATS
+            return say("REPEATS")
         self.cur = g
         return self.score()
 
@@ -59,16 +105,16 @@ class Game:
         near = sum(x in self.code for x in g) - right
         self.tries.append((g, right, near))
         if self.won:
-            return random.choice(WON)
+            return random.choice(say("WON"))
         if len(self.tries) >= TRIES:
             return self.lost_line()
         if len(self.tries) == TRIES - 1:
-            return LAST_TRY
+            return say("LAST_TRY")
         if right == 3:
-            return random.choice(CLOSE)
+            return random.choice(say("CLOSE"))
         if right + near == 0:
-            return random.choice(COLD)
-        return random.choice(WARM if right + near >= 3 else SOME)
+            return random.choice(say("COLD"))
+        return random.choice(say("WARM" if right + near >= 3 else "SOME"))
 
     def board(self, best: int | None = None) -> tuple[str, list[str]]:
         """(header, lines) for the phone: the header stays put, the lines scroll. Newest guesses first,
@@ -77,14 +123,14 @@ class Game:
             g, r, n = t
             return f"{g} {RIGHT * r}{WRONG_PLACE * n}".ljust(DIGITS + 1 + DIGITS)
         if self.won:
-            header = f"OPEN! {len(self.tries)} tries" + (f"  best {best}" if best else "")
+            header = say("OPEN").format(n=len(self.tries)) + ("  " + say("BEST").format(best=best) if best else "")
         elif self.over:
-            header = f"LOCKED. Code {self.code}"
+            header = say("LOCKED").format(code=self.code)
         else:
-            header = f"SAFE  try {len(self.tries) + 1} of {TRIES}"
+            header = say("TRY").format(n=len(self.tries) + 1, of=TRIES)
         newest = list(reversed(self.tries))
         lines = ["  ".join(cell(t) for t in newest[i:i + 2]).rstrip() for i in range(0, len(newest), 2)]
-        return header, lines or [f"{RIGHT} right place", f"{WRONG_PLACE} wrong place"]
+        return header, lines or [f"{RIGHT} {say('RIGHT_PLACE')}", f"{WRONG_PLACE} {say('WRONG_PLACE')}"]
 
 
 def set_next_code(code: str) -> None:

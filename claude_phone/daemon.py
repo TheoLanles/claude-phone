@@ -553,7 +553,7 @@ class Controller:
         pushed only after each guess: a pushed screen takes over the keypad, and redrawing it on every key
         swallowed the digits (tested 2026-10-16). The phone's own entry screen doesn't show during a call."""
         async def prerender() -> None:  # one at a time: parallel ElevenLabs requests get rate-limited
-            for x in safe.STATIC:
+            for x in safe.static():
                 await tts.render_async(x)
         asyncio.create_task(prerender())  # cached after the first game
         self.safe_play = {"call": call, "voice": None}
@@ -562,7 +562,7 @@ class Controller:
                 demo = safe.take_next_code()
                 game = safe.Game(demo)
                 lg.info("safe: new game%s", " (demo code)" if demo else "")
-                self.safe_say(safe.INTRO)
+                self.safe_say(safe.say("INTRO"))
                 cur = ""
                 while not game.over:
                     d = await call.next_digit(300)
@@ -574,8 +574,11 @@ class Controller:
                     elif d.isdigit():
                         cur = (cur + d)[-safe.DIGITS:]
                     elif d == "#":
+                        scored = len(game.tries)
                         line = game.guess(cur)
                         cur = ""
+                        if len(game.tries) > scored and not game.over and not self.s.screen_push:
+                            line = f"{game.spoken_score()} {line}"  # no board on this phone: say the score
                         lg.info("safe: tries %s", game.tries)
                         self.safe_say(line)
                         if not game.over:
@@ -615,7 +618,7 @@ class Controller:
         """Stays up until Exit, so earlier guesses can be studied; while it's up the keypad sends no tones."""
         header, lines = game.board(safe.best())
         if game.over:
-            lines = ["# to play again", *lines]
+            lines = [safe.say("AGAIN"), *lines]
         return screen.formatted_screen(header, lines, timeout=600, keys=[("Exit", "SoftKey:Exit")])
 
     async def all_hands(self, call: Call) -> None:
