@@ -318,6 +318,40 @@ def cmd_secret(a) -> None:
     print(keychain.get_or_create(a.name))
 
 
+def cmd_smb(a) -> None:
+    import getpass
+    import json as _json
+    from . import smb
+    if a.action == "add":
+        if not (a.name and a.address):
+            sys.exit("usage: phone smb add NAME //server/share[/folder] -u USER [-d DOMAIN]")
+        if a.password_stdin:
+            password = sys.stdin.readline().rstrip("\n")
+        else:
+            password = getpass.getpass(f"Password for {a.user or 'guest'} on {a.address}: ")
+        s = smb.add(a.name, a.address, a.user or "", password, a.domain or "", a.port)
+        print(f"saved {s.name}: {s.address}")
+        try:
+            print(smb.test(s.name))
+        except Exception as e:
+            print(f"but the connection failed: {e.__class__.__name__}: {e}")
+            sys.exit(1)
+    elif a.action == "list":
+        for n, s in sorted(smb.shares().items()):
+            print(f"{n:16} {s.address}" + (f"  (user {s.domain + chr(92) if s.domain else ''}{s.username})" if s.username else ""))
+    elif a.action == "test":
+        print(smb.test(a.name))
+    elif a.action == "rm":
+        print("removed" if smb.remove(a.name) else f"no share named {a.name}")
+    elif a.action == "ls":
+        for e in smb.listdir(a.name, a.address or ""):
+            print(f"{'d' if e['dir'] else '-'} {e['modified']} {e['size'] or '':>10} {e['name']}")
+    elif a.action == "pull":
+        print(_json.dumps(smb.pull(a.name, a.address or ""), indent=1))
+    elif a.action == "push":
+        print(_json.dumps(smb.push(a.name, a.address or "", force=a.force, delete=a.delete), indent=1, ensure_ascii=False))
+
+
 def cmd_hold_music(a) -> None:
     from . import hold
     if a.reset:
@@ -415,6 +449,18 @@ def main() -> None:
     sp = sub.add_parser("push", help="set up (or test) missed-call pushes to the ntfy app")
     sp.add_argument("action", nargs="?", choices=["setup", "test"], default="setup")
     sp.set_defaults(fn=cmd_push)
+    sp = sub.add_parser("smb", help="SMB shares Claude can work on: add, list, test, rm, ls, pull, push",
+                        description="phone smb add NAME //server/share[/folder] -u USER  (asks for the password)")
+    sp.add_argument("action", choices=["add", "list", "test", "rm", "ls", "pull", "push"])
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("address", nargs="?", help="add: //server/share[/folder]; ls/pull/push: folder inside the share")
+    sp.add_argument("-u", "--user")
+    sp.add_argument("-d", "--domain")
+    sp.add_argument("--port", type=int, default=445)
+    sp.add_argument("--password-stdin", action="store_true", help="read the password from stdin instead of asking")
+    sp.add_argument("--force", action="store_true")
+    sp.add_argument("--delete", action="store_true")
+    sp.set_defaults(fn=cmd_smb)
     sp = sub.add_parser("say", help="render text to speech, print the media URI")
     sp.add_argument("text")
     sp.set_defaults(fn=cmd_say)

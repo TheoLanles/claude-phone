@@ -128,6 +128,96 @@ async def transfer_call(to: str, reason: str, handover: str | None = None, from_
     return f"The transfer didn't connect (reason: {res.get('reason')}). Tell {S.owner} on screen which session to use."
 
 
+# --- SMB shares (folders on other machines; `phone smb add` saves them, with their passwords) ---------------
+
+async def _smb(fn, *args, **kw) -> str:
+    import asyncio
+    import json
+    try:
+        res = await asyncio.to_thread(fn, *args, **kw)
+    except Exception as e:
+        return f"SMB error: {e.__class__.__name__}: {e}"
+    return res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, indent=1)
+
+
+async def smb_shares() -> str:
+    """List the SMB (Windows/Samba) shares you can work on, by name, with their addresses.
+
+    Shares are added by the owner in a terminal with `phone smb add NAME //server/share/folder -u USER`;
+    you never see or need their passwords. If the one you need isn't listed, ask for that command to be run.
+    """
+    from . import smb
+    return await _smb(lambda: {n: s.address + (f" (user {s.username})" if s.username else "")
+                               for n, s in smb.shares().items()} or "No shares yet: phone smb add NAME //server/share -u USER")
+
+
+async def smb_list(share: str, path: str = "") -> str:
+    """List a folder of an SMB share: names, folders first, sizes and modification times.
+
+    Args:
+        share: The share's name (see smb_shares).
+        path: Folder inside the share, '/'-separated; empty for its top.
+    """
+    from . import smb
+    return await _smb(smb.listdir, share, path)
+
+
+async def smb_read(share: str, path: str) -> str:
+    """Read one text file straight from an SMB share (up to 200 kB). For real work on a folder, smb_pull it.
+
+    Args:
+        share: The share's name.
+        path: File inside the share, '/'-separated.
+    """
+    from . import smb
+    return await _smb(smb.read, share, path)
+
+
+async def smb_write(share: str, path: str, content: str) -> str:
+    """Write one text file straight to an SMB share (created or replaced, UTF-8). Prefer smb_pull + smb_push
+    for anything beyond a single small file.
+
+    Args:
+        share: The share's name.
+        path: File inside the share, '/'-separated; missing folders are created.
+        content: The whole new content of the file.
+    """
+    from . import smb
+    return await _smb(smb.write, share, path, content)
+
+
+async def smb_pull(share: str, path: str = "") -> str:
+    """Copy a folder of an SMB share to a local working copy and return its local path.
+
+    Then work there with your usual tools (Read, Edit, Bash, git...), and send the changes back with smb_push.
+    Pulling again refreshes the copy (local edits to files that changed remotely are overwritten, so push first).
+    node_modules, .venv and caches are skipped.
+
+    Args:
+        share: The share's name.
+        path: Folder inside the share to pull; empty for the whole share folder.
+    """
+    from . import smb
+    return await _smb(smb.pull, share, path)
+
+
+async def smb_push(share: str, path: str = "", force: bool = False, delete: bool = False) -> str:
+    """Send back to the SMB share the files changed or added in the local copy since smb_pull.
+
+    A file that also changed on the share since the pull is reported in "conflicts" and left alone: tell the
+    owner, or smb_read it and merge, then push with force=true only if the owner agrees.
+    Files deleted locally are only listed unless delete=true.
+
+    Args:
+        share: The share's name.
+        path: Folder to push (as pulled); empty for everything pulled from that share.
+        force: Overwrite conflicting files on the share.
+        delete: Also delete on the share the files deleted in the local copy.
+    """
+    from . import smb
+    return await _smb(smb.push, share, path, force=force, delete=delete)
+
+
 # Tool names and descriptions carry the owner's name: call_sam, notify_sam for owner_name = "Sam".
 S = config.load()
 # What Claude writes is spoken by a voice in this language, so it must write in it too.
@@ -147,6 +237,8 @@ def describe(fn) -> str:
 for fn, name in ((call_owner, f"call_{S.owner_slug}"), (notify_owner, f"notify_{S.owner_slug}"),
                  (transfer_call, "transfer_call")):
     mcp.add_tool(fn, name=name, description=describe(fn))
+for fn in (smb_shares, smb_list, smb_read, smb_write, smb_pull, smb_push):
+    mcp.add_tool(fn, name=fn.__name__, description=fn.__doc__)
 
 
 def run() -> None:
