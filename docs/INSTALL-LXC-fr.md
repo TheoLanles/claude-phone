@@ -1,0 +1,126 @@
+# Installer claude-phone dans une LXC Debian 13 (Proxmox)
+
+Ce fork fait tourner claude-phone sous Linux. Tout est local et gratuit : Asterisk (standard téléphonique),
+whisper.cpp (reconnaissance vocale), Piper (synthèse vocale). Le « téléphone » est Linphone, sur ton PC
+Windows ou ton smartphone Android/iOS. Seul Claude Code demande un abonnement Claude (ou une clé API).
+
+Différences avec l'original Mac :
+
+| Mac (original) | Ce fork |
+|---|---|
+| Sessions Claude Code dans des onglets iTerm2 | Sessions Claude Code dans des **panneaux tmux** (via SSH) |
+| Voix macOS `say` | **Piper** (voix neuronales locales) |
+| Trousseau macOS | `~/.claude-phone/secrets.json` (droits 600) |
+| launchd | **systemd --user** |
+| Alertes de réunion (Calendrier Mac) | Non disponibles |
+
+---
+
+## 1. Créer la LXC sur Proxmox
+
+Dans l'interface Proxmox : **Create CT**.
+
+- **Template** : Debian 13 (à télécharger d'abord via *local → CT Templates → Templates*).
+- **Unprivileged container** : coché. **Nesting** : coché (requis pour systemd --user).
+- **CPU** : 4 cœurs (2 au minimum). **RAM** : 4 Go (2 Go au minimum avec un petit modèle whisper). **Disque** : 20 Go.
+- **Réseau** : `vmbr0`, **IP fixe** (par exemple `192.168.1.60/24` avec ta passerelle), ou DHCP avec une
+  réservation sur ta box. L'IP ne doit pas changer, les téléphones s'y enregistrent.
+
+Si le pare-feu Proxmox est activé sur la CT, ouvre **UDP 5060** (SIP) et **UDP 10000-10100** (audio)
+depuis ton réseau local.
+
+## 2. Préparer la CT (en root, dans la console Proxmox)
+
+```bash
+apt update && apt install -y sudo git openssh-server
+adduser claude                 # le compte qui fera tourner Claude Code
+usermod -aG sudo claude
+```
+
+Ensuite, **connecte-toi en SSH avec ce compte** (pas via `su`, sinon systemd --user ne démarre pas) :
+
+```bash
+ssh claude@192.168.1.60
+```
+
+## 3. Installer
+
+```bash
+git clone <URL de ton fork> claude-phone && cd claude-phone
+sudo scripts/install-debian.sh   # paquets + services utilisateur au démarrage (~2 min)
+scripts/build-asterisk.sh        # ~15-25 min
+scripts/build-whisper.sh         # ~3-5 min
+python3 -m venv .venv && .venv/bin/pip install -e .
+```
+
+## 4. Configurer
+
+```bash
+mkdir -p ~/.claude-phone && cp config.example.toml ~/.claude-phone/config.toml
+nano ~/.claude-phone/config.toml
+```
+
+À régler :
+- `owner_name = "TonPrénom"` (les outils s'appelleront `call_tonprenom` / `notify_tonprenom`).
+- `ring_ext = "201"` (déjà la valeur par défaut, c'est Linphone).
+- `whisper_language = "fr"` si tu veux **parler en français** à Claude. Les messages de l'opérateur restent en anglais.
+- Avec seulement 2 cœurs, prends un modèle plus léger : `whisper_model = "ggml-small-q5_1.bin"`, et `whisper_threads = 2`.
+
+## 5. Démarrer les services
+
+```bash
+.venv/bin/phone install-services   # télécharge le modèle whisper (~550 Mo) puis lance tout
+.venv/bin/phone status
+.venv/bin/phone secret sip         # mot de passe SIP pour Linphone : note-le
+```
+
+Les journaux se trouvent dans `~/.claude-phone/logs/` (`phone.log`, `asterisk.out`, `whisper.out`, `daemon.out`).
+
+## 6. Configurer Linphone
+
+Le plus simple pour tester : **Linphone sur ton PC Windows** (https://linphone.org). Ça marche aussi sur Android.
+
+*Utiliser un compte SIP* (pas de compte linphone.org) :
+- **Nom d'utilisateur** : `201`
+- **Mot de passe** : celui affiché par `phone secret sip`
+- **Domaine** : l'IP de la CT, par exemple `192.168.1.60`
+- **Transport** : UDP
+
+`phone status` doit ensuite afficher le contact `201` comme *Avail*. **Appelle le 600** : tu dois t'entendre
+(test d'écho). Le 601 joue une tonalité.
+
+> Sur mobile, Linphone doit rester ouvert en arrière-plan pour recevoir les appels : sans serveur de push,
+> iOS peut l'endormir. Linphone Desktop sur le PC est plus fiable pour les premiers essais.
+
+## 7. Installer et brancher Claude Code
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash   # puis ouvre un nouveau shell
+claude                                           # connecte-toi une première fois, puis quitte
+scripts/setup-claude.sh                          # serveur MCP + 4 hooks + instructions CLAUDE.md
+```
+
+## 8. Utilisation au quotidien
+
+Lance toujours Claude Code **dans tmux**, c'est ce qui permet au téléphone d'écrire dans la session :
+
+```bash
+tmux new -s projet1        # ou: tmux attach -t projet1
+cd ~/mon-repo && claude
+```
+
+- Demande-lui « appelle-moi quand tu as fini » : Linphone sonne, avec `repo/branche` comme nom d'appelant.
+- `phone list` affiche l'extension de chaque session (301 à 399). Appelle-la et parle : ta phrase est tapée dans la session.
+- Le **0** est l'opérateur, le **9** envoie un message à toutes les sessions, le **500** est la messagerie vocale.
+- Tu peux fermer SSH : tmux et les services continuent de tourner. Reviens avec `tmux attach`.
+
+## Dépannage
+
+- **`install-services` dit que systemd --user est injoignable** : vérifie que *Nesting* est activé sur la CT, que tu
+  es connecté en SSH directement avec le compte, et relance `sudo loginctl enable-linger $USER`.
+  En attendant, `phone up` lance tout sans systemd.
+- **L'appel se connecte, mais pas de son** : pare-feu (UDP 10000-10100), ou `lan_ip` incorrect. Fixe `lan_ip` dans la
+  config, puis lance `phone config` et `phone restart asterisk`.
+- **Linphone ne s'enregistre pas** : vérifie qu'il est dans le même sous-réseau que `lan_cidr` (le /24 de la CT par défaut).
+- **Transcription lente** : prends un modèle plus petit (`ggml-small-q5_1.bin`, `ggml-base.bin`), puis `phone restart whisper`.
+- **« I couldn't reach that tab »** : la session n'a pas été lancée dans tmux, ou le panneau a été fermé.

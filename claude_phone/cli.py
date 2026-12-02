@@ -107,83 +107,110 @@ def py_argv(*args: str) -> list[str]:
     return [sys.executable, "-m", "claude_phone", *args]
 
 
+def whisper_server() -> str:
+    """whisper.cpp's server: on PATH, or where scripts/build-whisper.sh puts it."""
+    return shutil.which("whisper-server") or str(config.HOME / "whisper.cpp" / "build" / "bin" / "whisper-server")
+
+
 SERVICES = {
     "asterisk": lambda s: asterisk_cmd("-f", "-n"),
-    "whisper": lambda s: [shutil.which("whisper-server") or "/opt/homebrew/bin/whisper-server", "-m", str(model_path()), "--host", "127.0.0.1",
-                          "--port", str(s.whisper_port), "-t", "4", "--no-timestamps", "-l", "en"],
+    "whisper": lambda s: [whisper_server(), "-m", str(model_path()), "--host", "127.0.0.1",
+                          "--port", str(s.whisper_port), "-t", str(s.whisper_threads), "--no-timestamps",
+                          "-l", s.whisper_language],
     "daemon": lambda s: py_argv("daemon"),
 }
 
 
-# --- launchd (user agents; no sudo) ---
+# --- systemd user units (no root once lingering is on: `sudo loginctl enable-linger $USER`) ---
 
-AGENTS = Path.home() / "Library" / "LaunchAgents"
-
-
-def _label(name: str) -> str:
-    return f"com.claude-phone.{name}"
+UNITS = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
 
 
-def _plist(name: str) -> Path:
-    return AGENTS / f"{_label(name)}.plist"
+def _unit(name: str) -> str:
+    return f"claude-phone-{name}.service"
 
 
-def _launchd(name: str) -> bool:
-    return _plist(name).exists()
+def _unit_file(name: str) -> Path:
+    return UNITS / _unit(name)
 
 
-def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+def _managed(name: str) -> bool:
+    return _unit_file(name).exists()
 
 
-def _domain() -> str:
-    return f"gui/{os.getuid()}"
+def _systemctl(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
 
 
 def _agent_pid(name: str) -> int | None:
-    r = _launchctl("print", f"{_domain()}/{_label(name)}")
-    for line in r.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("pid = "):
-            return int(line.split("=")[1])
+    r = _systemctl("show", "-p", "MainPID", "--value", _unit(name))
+    try:
+        pid = int(r.stdout.strip())
+        return pid or None
+    except ValueError:
+        return None
+
+
+def _quote(arg: str) -> str:
+    return '"' + arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+
+
+def write_unit(name: str, argv: list[str]) -> None:
+    UNITS.mkdir(parents=True, exist_ok=True)
+    out = config.LOGS / f"{name}.out"
+    after = {"daemon": "claude-phone-asterisk.service claude-phone-whisper.service"}.get(name, "")
+    path = os.pathsep.join([str(Path(sys.executable).parent), "/usr/local/bin", "/usr/bin", "/bin",
+                            "/usr/local/sbin", "/usr/sbin", "/sbin"])
+    _unit_file(name).write_text(f"""[Unit]
+Description=claude-phone {name}
+After=network-online.target {after}
+
+[Service]
+ExecStart={" ".join(_quote(a) for a in argv)}
+WorkingDirectory={config.HOME}
+Environment=PATH={path}
+Restart=always
+RestartSec=5
+StandardOutput=append:{out}
+StandardError=append:{out}
+
+[Install]
+WantedBy=default.target
+""")
+
+
+def _no_systemd() -> str | None:
+    r = _systemctl("is-system-running")
+    if r.returncode != 0 and not r.stdout.strip():
+        return ("systemd --user isn't reachable (" + (r.stderr.strip() or "no bus") + "). Log in over SSH as this "
+                "user (not `su`), run `sudo loginctl enable-linger $USER`, and on Proxmox enable the "
+                "container's 'nesting' feature. Meanwhile `phone up` runs everything without systemd.")
     return None
 
 
-def write_plist(name: str, argv: list[str]) -> None:
-    import plistlib
-    AGENTS.mkdir(parents=True, exist_ok=True)
-    out = str(config.LOGS / f"{name}.out")
-    plistlib.dump({
-        "Label": _label(name),
-        "ProgramArguments": argv,
-        "RunAtLoad": True,
-        "KeepAlive": True,
-        "ThrottleInterval": 5,
-        "StandardOutPath": out,
-        "StandardErrorPath": out,
-        "WorkingDirectory": str(config.HOME),
-        "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
-    }, open(_plist(name), "wb"))
-
-
 def cmd_install_services(a) -> None:
+    problem = _no_systemd()
+    if problem:
+        raise SystemExit(problem)
     config.ensure_dirs()
     s = config.load()
     render_asterisk_config()
     ensure_model()
     for n in SERVICES:
         _stop(n)  # anything started by hand
-        _launchctl("bootout", f"{_domain()}/{_label(n)}")
-        write_plist(n, SERVICES[n](s))
-        r = _launchctl("bootstrap", _domain(), str(_plist(n)))
+        write_unit(n, SERVICES[n](s))
+    _systemctl("daemon-reload")
+    for n in SERVICES:
+        r = _systemctl("enable", "--now", _unit(n))
         print(f"{n}: {'installed' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
 
 
 def cmd_uninstall_services(a) -> None:
     for n in SERVICES:
-        _launchctl("bootout", f"{_domain()}/{_label(n)}")
-        _plist(n).unlink(missing_ok=True)
+        _systemctl("disable", "--now", _unit(n))
+        _unit_file(n).unlink(missing_ok=True)
         print(f"{n}: removed")
+    _systemctl("daemon-reload")
 
 
 def cmd_up(a) -> None:
@@ -193,9 +220,9 @@ def cmd_up(a) -> None:
     ensure_model()
     names = [a.only] if a.only else list(SERVICES)
     for n in names:
-        if _launchd(n):
-            r = _launchctl("bootstrap", _domain(), str(_plist(n)))
-            print(f"{n}: {'started' if r.returncode == 0 else 'already loaded'} (launchd)")
+        if _managed(n):
+            r = _systemctl("start", _unit(n))
+            print(f"{n}: {'started' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()} (systemd)")
             continue
         _spawn(n, SERVICES[n](s))
         if n == "asterisk":
@@ -207,19 +234,19 @@ def cmd_up(a) -> None:
 def cmd_down(a) -> None:
     names = [a.only] if a.only else list(reversed(list(SERVICES)))
     for n in names:
-        if _launchd(n):
-            _launchctl("bootout", f"{_domain()}/{_label(n)}")
-            print(f"{n}: stopped (launchd; `phone up` to start)")
+        if _managed(n):
+            _systemctl("stop", _unit(n))
+            print(f"{n}: stopped (systemd; `phone up` to start)")
             continue
         _stop(n)
 
 
 def cmd_restart(a) -> None:
     names = [a.only] if a.only else list(SERVICES)
-    if all(_launchd(n) for n in names):
+    if all(_managed(n) for n in names):
         render_asterisk_config()
         for n in names:
-            r = _launchctl("kickstart", "-k", f"{_domain()}/{_label(n)}")
+            r = _systemctl("restart", _unit(n))
             print(f"{n}: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
         return
     cmd_down(a)
@@ -231,15 +258,15 @@ def cmd_status(a) -> None:
     if w:
         print("WARNING:", w)
     for n in SERVICES:
-        pid = _agent_pid(n) if _launchd(n) else _pid(n)
-        how = " (launchd)" if _launchd(n) else ""
+        pid = _agent_pid(n) if _managed(n) else _pid(n)
+        how = " (systemd)" if _managed(n) else ""
         print(f"{n:9} {'running pid ' + str(pid) if pid else 'stopped'}{how}")
     try:
         with urllib.request.urlopen(f"{config.load().daemon_url}/health", timeout=3) as r:
             print("health   ", json.loads(r.read()))
     except Exception as e:
         print("health    unavailable:", e)
-    if _pid("asterisk") or _agent_pid("asterisk"):
+    if _pid("asterisk") or (_managed("asterisk") and _agent_pid("asterisk")):
         print(asterisk_rx("pjsip show contacts").strip())
 
 
@@ -329,7 +356,7 @@ def cmd_meetings(a) -> None:
     from . import diary
     s = config.load()
     if not diary.access():
-        print("No calendar access: System Settings → Privacy & Security → Calendars.")
+        print("Meeting alerts need the macOS Calendar app; they aren't available on Linux.")
         return
     print("calendars:", ", ".join(diary.calendars()))
     print("used:", ", ".join(s.meeting_calendars) or "all")
@@ -352,7 +379,7 @@ def main() -> None:
         sp.add_argument("only", nargs="?", choices=list(SERVICES))
         sp.set_defaults(fn=fn)
     sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("install-services", help="run everything under launchd").set_defaults(fn=cmd_install_services)
+    sub.add_parser("install-services", help="run everything under systemd --user").set_defaults(fn=cmd_install_services)
     sub.add_parser("uninstall-services").set_defaults(fn=cmd_uninstall_services)
     sub.add_parser("list").set_defaults(fn=cmd_list)
     sub.add_parser("vm", help="pending voicemail questions").set_defaults(fn=cmd_vm)
@@ -361,7 +388,7 @@ def main() -> None:
     sp.set_defaults(fn=cmd_hook)
     sub.add_parser("daemon").set_defaults(fn=cmd_daemon)
     sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
-    sp = sub.add_parser("secret", help="print (creating if needed) a keychain secret: sip | ari")
+    sp = sub.add_parser("secret", help="print (creating if needed) a secret: sip | ari")
     sp.add_argument("name", choices=["sip", "ari"])
     sp.set_defaults(fn=cmd_secret)
     sp = sub.add_parser("hold-music", help="generate new hold music with ElevenLabs Music")

@@ -6,9 +6,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
+import threading
 import urllib.request
+import wave
 from pathlib import Path
 
 from . import config, keychain
@@ -22,19 +25,58 @@ class Provider:
 
 
 def _to_wav16(src: Path, dst: Path) -> None:
-    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(src), str(dst)],
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src),
+                    "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", "-f", "wav", str(dst)],
                    check=True, capture_output=True)
 
 
-class Say(Provider):
-    name = "say"
+def piper_dir() -> Path:
+    return config.MODELS / "piper"
+
+
+def ensure_piper_voice(voice: str) -> Path:
+    """Path of the voice's .onnx, downloading it (and its .json) from Hugging Face on first use."""
+    d = piper_dir()
+    model = d / f"{voice}.onnx"
+    if not (model.exists() and model.with_suffix(".onnx.json").exists()):
+        from piper.download_voices import download_voice
+        d.mkdir(parents=True, exist_ok=True)
+        download_voice(voice, d)
+    return model
+
+
+PIPER_NAME = re.compile(r"^[a-z]{2,3}_[A-Z]{2}-[\w]+-(x_low|low|medium|high)$")
+_voices: dict = {}
+_voices_lock = threading.Lock()
+
+
+def _piper(voice: str):
+    with _voices_lock:  # the model stays loaded: ~0.2 s per phrase instead of ~1.5 s cold
+        if voice not in _voices:
+            from piper import PiperVoice
+            _voices[voice] = PiperVoice.load(ensure_piper_voice(voice))
+        return _voices[voice]
+
+
+class Piper(Provider):
+    """Local neural voices (https://github.com/OHF-Voice/piper1-gpl). Voice names look like en_GB-alan-medium;
+    the full list, French included, is at https://huggingface.co/rhasspy/piper-voices."""
+    name = "piper"
 
     def render(self, text: str, voice: str | None, out_wav: Path) -> None:
-        voice = voice or config.load().say_voice
+        if not voice or not PIPER_NAME.match(voice):  # e.g. a macOS voice name left in an old config
+            voice = config.load().piper_voice
+        v = _piper(voice)
         with tempfile.TemporaryDirectory() as td:
-            aiff = Path(td) / "t.aiff"
-            subprocess.run(["say", "-v", voice, "-o", str(aiff), text], check=True, capture_output=True)
-            _to_wav16(aiff, out_wav)
+            raw = Path(td) / "t.wav"
+            with wave.open(str(raw), "wb") as w:
+                v.synthesize_wav(text, w)
+            _to_wav16(raw, out_wav)
+
+
+class Say(Piper):
+    """'say' was the macOS voice; configs that still name it get Piper."""
+    name = "say"
 
 
 class ElevenLabs(Provider):
@@ -72,7 +114,8 @@ def _write_wav(path: Path, pcm: bytes, rate: int) -> None:
         w.writeframes(pcm)
 
 
-PROVIDERS: dict[str, Provider] = {p.name: p for p in (Say(), ElevenLabs(), ElevenLabsV3())}
+PROVIDERS: dict[str, Provider] = {p.name: p for p in (Piper(), Say(), ElevenLabs(), ElevenLabsV3())}
+LOCAL = ("piper", "say")
 
 
 def voice_for(repo: str | None) -> tuple[str, str | None]:
@@ -87,7 +130,7 @@ def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | N
     provider, voice = voice or voice_for(repo)
     if not voice:  # name the default voice in the cache key, so changing it in config isn't masked by old speech
         s = config.load()
-        voice = s.say_voice if provider == "say" else s.elevenlabs_voice_id
+        voice = s.piper_voice if provider in LOCAL else s.elevenlabs_voice_id
     key = hashlib.sha256(json.dumps([provider, voice, text]).encode()).hexdigest()[:20]
     base = config.SOUNDS / "tts" / key
     out = base.with_suffix(".wav16")
@@ -99,9 +142,9 @@ def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | N
         try:
             PROVIDERS[provider].render(text, voice, tmp)
         except Exception:
-            if provider == "say":
+            if provider in LOCAL:
                 raise
-            PROVIDERS["say"].render(text, None, tmp)  # never leave a call silent
+            PROVIDERS["piper"].render(text, None, tmp)  # never leave a call silent
         tmp.rename(out)
     return f"sound:{base}"
 

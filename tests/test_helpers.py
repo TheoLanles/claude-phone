@@ -71,9 +71,9 @@ def test_lan_cidr_follows_detected_ip(monkeypatch):
 def test_changing_the_default_voice_renders_new_speech(monkeypatch):
     from claude_phone import config
     rendered = []
-    monkeypatch.setattr(tts.PROVIDERS["say"], "render", lambda text, voice, out: (rendered.append(voice), out.write_bytes(b"")))
-    monkeypatch.setattr(config, "load", lambda: Settings(say_voice="Daniel"))
+    monkeypatch.setattr(tts.PROVIDERS["piper"], "render", lambda text, voice, out: (rendered.append(voice), out.write_bytes(b"")))
+    monkeypatch.setattr(config, "load", lambda: Settings(piper_voice="en_GB-alan-medium"))
     a = tts.render("Hello there.")
-    monkeypatch.setattr(config, "load", lambda: Settings(say_voice="Fiona"))
+    monkeypatch.setattr(config, "load", lambda: Settings(piper_voice="fr_FR-siwis-medium"))
     b = tts.render("Hello there.")
-    assert a != b and rendered == ["Daniel", "Fiona"]
+    assert a != b and rendered == ["en_GB-alan-medium", "fr_FR-siwis-medium"]

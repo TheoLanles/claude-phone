@@ -1,33 +1,36 @@
 # Copy to ~/.claude-phone/config.toml. Every key is optional.
 owner_name = "Sam"      # spoken and typed as "Sam"; the tools become call_sam and notify_sam
-# lan_ip = "192.168.1.50"     # default: this Mac's address. Pin it once the router reserves it
+# lan_ip = "192.168.1.50"     # default: this host's address. Pin it once the router reserves it
 # lan_cidr = "192.168.1.0/24" # default: lan_ip's /24. Only phones in this range may register
-desk_ext = "200"        # T31P
-softphone_ext = "201"   # Linphone
-ring_ext = "200"        # what call_<name> rings; "201" while testing on Linphone
+desk_ext = "200"        # SIP desk phone (Yealink T31P)
+softphone_ext = "201"   # Linphone (desktop or mobile)
+ring_ext = "201"        # what call_<name> rings: "201" for Linphone, "200" for a desk phone
 voicemail_ext = "500"
 ring_seconds = 25       # keep ring + record + transcribe under Claude Code's 120 s auto-background
 record_seconds = 60
 callerid_max = 18
-tts_provider = "say"    # or "elevenlabs" (ELEVENLABS_API_KEY or keychain claude-phone/elevenlabs)
-say_voice = "Daniel"
-operator_provider = "say"  # dial 0; "elevenlabs" with an ElevenLabs voice id below
-operator_voice = "Shelley (English (UK))"
+
+# Speech to text (whisper.cpp, local). On a CPU-only container, a smaller model answers faster:
+# whisper_model = "ggml-small-q5_1.bin"   # default ggml-large-v3-turbo-q5_0.bin (~550 MB, best accuracy)
+whisper_language = "en"  # the language you speak: "fr", "en", ... or "auto"
+whisper_threads = 4      # about the number of cores given to the container
+
+# Text to speech (Piper, local, free). Voices download on first use; list: https://huggingface.co/rhasspy/piper-voices
+# The built-in prompts are in English, so an English voice reads them best.
+tts_provider = "piper"  # or "elevenlabs" (ELEVENLABS_API_KEY or `elevenlabs` in ~/.claude-phone/secrets.json)
+piper_voice = "en_GB-alan-medium"            # French: "fr_FR-siwis-medium", "fr_FR-tom-medium"
+operator_provider = "piper"                  # dial 0
+operator_voice = "en_GB-jenny_dioco-medium"
 
 # Per-repo voices
 # [repo_voices.lemon-stand]
-# provider = "say"
-# voice = "Fiona (Enhanced)"
+# provider = "piper"
+# voice = "en_GB-northern_english_male-medium"
 
 # Per-repo ringtones (T31P Ring1-8). Unlisted repos get the least-used ring on first sight.
 # [repo_ringtones]
 # lemon-stand = 3
 
-# Call summaries on the phone's screen (docs/t31p-setup.md step 11)
+# Call summaries on a Yealink's screen (docs/t31p-setup.md step 11)
 # screen_push = true
-# Meeting alerts from the Mac's Calendar app: whisper + screen 2 minutes before, calls held until it ends
-# meeting_alerts = true
-# meeting_warn_minutes = 2
-# meeting_calendars = ["Work"]   # default: every calendar (`phone meetings` lists them)
-# whisper_provider = "say"       # or "elevenlabs_v3" with whisper_text = "[whispers] Pssst... you have a meeting."
-# whisper_voice = "Whisper"
+# Meeting alerts need the macOS Calendar app and are unavailable in this Linux fork.

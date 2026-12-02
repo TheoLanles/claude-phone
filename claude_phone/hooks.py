@@ -34,9 +34,9 @@ def repo_info(cwd: str) -> tuple[str, str | None, str | None]:
 
 
 def iterm_unique_id() -> str | None:
-    """ITERM_SESSION_ID looks like 'w3t0p0:<UUID>'; AppleScript's `unique id` is the UUID part."""
-    v = os.environ.get("ITERM_SESSION_ID")
-    return v.split(":", 1)[1] if v and ":" in v else v
+    """The tmux pane this session runs in (name kept from the macOS original, which used iTerm2)."""
+    from .inject import current_id
+    return current_id()
 
 
 def run(event: str) -> int:
@@ -52,7 +52,7 @@ def run(event: str) -> int:
             cwd = payload.get("cwd") or os.getcwd()
             iterm = iterm_unique_id()
             if not iterm:
-                return 0  # not in iTerm2: nothing we could type into
+                return 0  # not in tmux: nothing we could type into
             repo, branch, worktree = repo_info(cwd)
             s = registry.register(sid, repo, branch, worktree, cwd, iterm)
             registry.ringtone(repo)  # assign on first sight so repos get distinct rings

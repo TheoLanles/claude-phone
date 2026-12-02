@@ -25,7 +25,10 @@ class Meeting:
 def access() -> bool:
     """True once macOS has granted calendar access; asks (and waits up to a minute) the first time."""
     global _store
-    import EventKit
+    try:
+        import EventKit
+    except ImportError:  # Linux: no Calendar app, so meeting alerts stay off
+        return False
     if _store is None:
         _store = EventKit.EKEventStore.alloc().init()
     status = EventKit.EKEventStore.authorizationStatusForEntityType_(EventKit.EKEntityTypeEvent)

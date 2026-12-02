@@ -1,5 +1,5 @@
 """stdio MCP server exposing call_<owner>, notify_<owner> and transfer_call. One instance per Claude Code session; Claude Code passes
-CLAUDE_CODE_SESSION_ID and ITERM_SESSION_ID in the env, which identify the calling session."""
+CLAUDE_CODE_SESSION_ID and TMUX/TMUX_PANE in the env, which identify the calling session."""
 
 from __future__ import annotations
 

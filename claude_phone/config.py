@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ REPO = Path(__file__).resolve().parent.parent
 ASTERISK_PREFIX = HOME / "asterisk"
 ASTERISK_BIN = ASTERISK_PREFIX / "sbin" / "asterisk"
 ASTERISK_ETC = HOME / "etc" / "asterisk"
-# macOS unix socket paths are capped at 104 chars, so the run dir must be short.
+# Unix socket paths are capped (104 chars on macOS, 108 on Linux), so the run dir must be short.
 ASTERISK_RUN = Path("/tmp/cphone")
 DB_PATH = HOME / "registry.db"
 SOUNDS = HOME / "sounds"
@@ -30,7 +31,7 @@ CONFIG_FILE = HOME / "config.toml"
 class Settings:
     # Who the phone is for. Spoken and typed as this name; the MCP tools become call_<name> and notify_<name>.
     owner_name: str = "the user"
-    # Empty: this Mac's address on its default route, and that /24. Pin both once the Mac has a DHCP reservation.
+    # Empty: this host's address on its default route, and that /24. Pin both once the host has a DHCP reservation.
     lan_ip: str = ""
     lan_cidr: str = ""
     desk_ext: str = "200"
@@ -41,31 +42,36 @@ class Settings:
     allhands_ext: str = "9"
     operator_ext: str = "0"
     safe_ext: str = "7233"  # Crack the Safe: S-A-F-E on the keypad
-    operator_provider: str = "say"
-    operator_voice: str = "Shelley (English (UK))"
+    operator_provider: str = "piper"
+    operator_voice: str = "en_GB-jenny_dioco-medium"
     first_session_ext: int = 301  # not 1xx: UK 101 is the police, 111 the NHS
     last_session_ext: int = 399
     ari_port: int = 8088
     daemon_port: int = 8765
     whisper_port: int = 8910
-    whisper_model: str = "ggml-large-v3-turbo-q5_0.bin"  # vs base.en on 23 real clips: same or better, 0.3 s each
+    # large-v3-turbo-q5_0 is the original pick (0.3 s/clip on Apple Silicon). On a CPU-only container it takes
+    # a few seconds per clip; ggml-small-q5_1.bin or ggml-base.bin are faster if the box is modest.
+    whisper_model: str = "ggml-large-v3-turbo-q5_0.bin"
+    # Language you speak to Claude in: "en", "fr", ... or "auto". The prompts it speaks back stay in English.
+    whisper_language: str = "en"
+    whisper_threads: int = 4
     ring_seconds: int = 25
     record_seconds: int = 60
     callerid_max: int = 17  # T31P shows 17 chars before scrolling (tested 2026-10-09)
-    tts_provider: str = "say"
-    say_voice: str = "Daniel"
+    tts_provider: str = "piper"
+    piper_voice: str = "en_GB-alan-medium"
     # Yealink Push XML: summaries of calls and meetings on the desk phone's screen. The phone must list lan_ip
     # as its Push XML Server. desk_ip: empty means the address the phone registered from.
     screen_push: bool = False
     desk_ip: str = ""
-    # Meetings from the Mac's Calendar app: a whisper and a screen warn_minutes before each one, and Claude's
+    # Meetings (macOS Calendar only; unavailable on Linux): a whisper and a screen warn_minutes before each one, and Claude's
     # calls are held (voicemail, no pushes) from then until it ends. Empty meeting_calendars: every calendar.
     meeting_alerts: bool = False
     meeting_warn_minutes: int = 2
     meeting_calendars: list = field(default_factory=list)
     # The meeting whisper, played on the speaker without ringing. "elevenlabs_v3" acts out tags like "[whispers]".
-    whisper_provider: str = "say"
-    whisper_voice: str = "Whisper"
+    whisper_provider: str = "piper"
+    whisper_voice: str = "en_GB-southern_english_female-low"
     whisper_text: str = "Pssst. You have a meeting."
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
     elevenlabs_model: str = "eleven_turbo_v2_5"
@@ -125,30 +131,40 @@ def bound_ip() -> str | None:
 
 
 def detect_lan_ip() -> str | None:
-    """IPv4 address of the interface on this Mac's default route."""
+    """IPv4 address this host uses on its default route (a UDP connect sends nothing)."""
     try:
-        route = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=5).stdout
-        iface = next(line.split(":", 1)[1].strip() for line in route.splitlines() if "interface:" in line)
-        ip = subprocess.run(["ipconfig", "getifaddr", iface], capture_output=True, text=True, timeout=5).stdout.strip()
-        return ip or None
-    except (StopIteration, OSError, subprocess.SubprocessError):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # TEST-NET-1: never routed, only selects the outgoing interface
+            ip = s.getsockname()[0]
+        return ip if ip and not ip.startswith("127.") else None
+    except OSError:
         return None
 
 
 def current_lan_ips() -> set[str]:
-    """IPv4 addresses on this Mac, to spot the Wi-Fi address drifting away from lan_ip."""
-    out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
-    return {line.split()[1] for line in out.splitlines() if line.strip().startswith("inet ") and "127.0.0.1" not in line}
+    """IPv4 addresses on this host, to spot the address drifting away from lan_ip."""
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    ips = set()
+    for line in out.splitlines():
+        parts = line.split()
+        if "inet" in parts:
+            ip = parts[parts.index("inet") + 1].split("/")[0]
+            if not ip.startswith("127."):
+                ips.add(ip)
+    return ips
 
 
 def ip_warning() -> str | None:
     s = load()
     ip = bound_ip() or s.lan_ip
     if not ip:
-        return "This Mac has no network address, so the desk phone can't be reached."
+        return "This host has no network address, so the desk phone can't be reached."
     if ip in current_lan_ips():
         return None
-    return (f"This Mac doesn't have {ip}, so the desk phone can't be reached: calls go to voicemail "
+    return (f"This host doesn't have {ip}, so the desk phone can't be reached: calls go to voicemail "
             f"and missed-call pushes. Away from home, that's expected. If the home address changed for good, set "
             f"lan_ip in {CONFIG_FILE}, run `phone restart asterisk`, and update the SIP server on the phones.")
 

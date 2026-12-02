@@ -1,68 +1,77 @@
-"""Type text into an iTerm2 session via AppleScript (works with the tab unfocused and another app in front).
-Only ever types into sessions from the registry; every attempt is logged."""
+"""Type text into a Claude Code session running in a tmux pane (works detached, from any SSH client).
+Only ever types into sessions from the registry; every attempt is logged.
+
+A session's id is "<tmux server pid><pane id>", e.g. "4242%3": pane ids are only unique within one
+tmux server, and the server pid keeps a restarted server from matching stale registry rows."""
 
 from __future__ import annotations
 
+import os
+import re
+import shutil
 import subprocess
+import time
 
 from . import log, registry
 
-# Text then a separate CR: Claude Code's input treats a pasted trailing newline as part of the text.
-_SCRIPT = r'''
-on run argv
-  set sid to item 1 of argv
-  set mode to item 2 of argv
-  -- Never launch iTerm2 just to look for a session.
-  if application "iTerm2" is not running then
-    if mode is "list" then return ""
-    return "notfound"
-  end if
-  tell application "iTerm2"
-    if mode is "list" then
-      set ids to {}
-      repeat with w in windows
-        repeat with t in tabs of w
-          repeat with s in sessions of t
-            set end of ids to (unique id of s)
-          end repeat
-        end repeat
-      end repeat
-      set AppleScript's text item delimiters to linefeed
-      return ids as text
-    end if
-    repeat with w in windows
-      repeat with t in tabs of w
-        repeat with s in sessions of t
-          if unique id of s is sid then
-            if mode is "read" then return contents of s
-            tell s to write text (item 3 of argv) newline no
-            delay 0.3
-            tell s to write text (ASCII character 13) newline no
-            return "sent"
-          end if
-        end repeat
-      end repeat
-    end repeat
-  end tell
-  return "notfound"
-end run
-'''
+_ID = re.compile(r"^(\d+)(%\d+)$")
 
 
-def _osa(*args: str, timeout: float = 10) -> str:
-    r = subprocess.run(["osascript", "-e", _SCRIPT, *args], capture_output=True, text=True, timeout=timeout)
+def _tmux(*args: str, timeout: float = 10) -> str:
+    exe = shutil.which("tmux")
+    if not exe:
+        raise RuntimeError("tmux is not installed")
+    r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError(r.stderr.strip())
-    return r.stdout.rstrip("\n")
+        err = r.stderr.strip()
+        # No server running: nothing to list, nothing to find.
+        if "no server running" in err or "error connecting" in err or "No such file" in err:
+            raise LookupError(err)
+        raise RuntimeError(err)
+    return r.stdout
+
+
+def current_id() -> str | None:
+    """The id of the pane this process runs in, from tmux's own environment ($TMUX='socket,pid,idx')."""
+    pane = os.environ.get("TMUX_PANE")
+    tmux = os.environ.get("TMUX")
+    if not pane or not tmux:
+        return None
+    parts = tmux.split(",")
+    pid = parts[1] if len(parts) > 1 else ""
+    return f"{pid}{pane}" if pid.isdigit() else None
+
+
+def _pane(session_id: str) -> str | None:
+    m = _ID.match(session_id or "")
+    return m.group(2) if m else None
 
 
 def live_iterm_ids() -> set[str]:
-    out = _osa("-", "list")
-    return {x for x in out.splitlines() if x}
+    """Ids of every live tmux pane (name kept from the macOS original: the daemon's sweeper calls it)."""
+    try:
+        out = _tmux("list-panes", "-a", "-F", "#{pid}#{pane_id}")
+    except LookupError:
+        return set()
+    return {x.strip() for x in out.splitlines() if x.strip()}
 
 
-def read_screen(iterm_id: str) -> str:
-    return _osa(iterm_id, "read")
+def read_screen(term_id: str) -> str:
+    pane = _pane(term_id)
+    if not pane or term_id not in live_iterm_ids():
+        raise LookupError("pane not found")
+    return _tmux("capture-pane", "-p", "-J", "-t", pane)
+
+
+def _send(term_id: str, text: str) -> str:
+    pane = _pane(term_id)
+    if not pane or term_id not in live_iterm_ids():
+        return "notfound"
+    # Text then a separate Enter: Claude Code's input treats a pasted trailing newline as part of the text.
+    _tmux("send-keys", "-t", pane, "-l", "--", text)
+    time.sleep(0.3)
+    _tmux("send-keys", "-t", pane, "Enter")
+    return "sent"
 
 
 def type_into(session: registry.Session, text: str, source: str) -> str:
@@ -71,10 +80,10 @@ def type_into(session: registry.Session, text: str, source: str) -> str:
     # A single line: newlines inside would submit early.
     text = " ".join(text.split())
     if not session.iterm_id:
-        result = "error:no iterm id"
+        result = "error:no tmux pane id"
     else:
         try:
-            result = _osa(session.iterm_id, "type", text)
+            result = _send(session.iterm_id, text)
         except Exception as e:
             result = f"error:{e}"
     registry.log_injection(session, source, text, result)

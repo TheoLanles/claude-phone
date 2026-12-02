@@ -4,8 +4,11 @@ A desk phone becomes the line between you and your Claude Code sessions.
 
 **Came from Instagram?** [Watch it in action](https://www.instagram.com/reel/DeY8JPmszXs/), then follow the setup below to build your own.
 
-> **Mac only (Apple Silicon, M1 or later).** It relies on macOS throughout: iTerm2 scripting to type into
-> sessions, the `say` voices, the keychain and launchd. There are no Windows, Linux or Intel Mac instructions.
+> **Linux fork (Debian 13 / Proxmox LXC).** This fork of [risingpower/claude-phone](https://github.com/risingpower/claude-phone)
+> runs on Linux: Claude Code sessions live in **tmux** panes instead of iTerm2 tabs, speech comes from **Piper**
+> instead of macOS `say`, secrets sit in `~/.claude-phone/secrets.json`, and services run under **systemd --user**.
+> Meeting alerts (macOS Calendar) are not available. Setup guide (French):
+> [docs/INSTALL-LXC-fr.md](docs/INSTALL-LXC-fr.md). The Mac setup steps below are the original's, kept for reference.
 
 - **Claude rings you:** a session calls the `call_<name>` MCP tool (`call_sam` for `owner_name = "Sam"`). The phone rings with `repo/branch` as caller ID; the spoken answer comes back as the tool result.
 - **Claude announces:** `notify_<name>` rings, reads a short announcement and hangs up.
