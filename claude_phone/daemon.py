@@ -449,8 +449,26 @@ class Controller:
                 return first_sent
             spoken = tts.speakable(reply)
             lg.info("dial-in %s: reading reply %r", ext, spoken)
-            media = await tts.render_async(spoken, sess.repo) if spoken else tts.phrase("reply_empty")
-            await call.play(media, tts.beep())
+            if spoken:
+                await self.speak(call, spoken, sess.repo)
+                await call.play(tts.beep())
+            else:
+                await call.play(tts.phrase("reply_empty"), tts.beep())
+
+    async def speak(self, call: Call, text: str, repo: str | None) -> None:
+        """Say text one sentence at a time, rendering the next while the current one plays: the caller hears the
+        first words after ~1-2 s instead of after the whole reply has been synthesised."""
+        parts = tts.sentences(text)
+        upcoming = asyncio.create_task(tts.render_async(parts[0], repo))
+        try:
+            for i in range(len(parts)):
+                media = await upcoming
+                if i + 1 < len(parts):
+                    upcoming = asyncio.create_task(tts.render_async(parts[i + 1], repo))
+                await call.play(media)
+        finally:
+            if not upcoming.done():
+                upcoming.cancel()
 
     async def show_name(self, call: Call, name: str | None) -> None:
         """Put the line's name on the caller's screen (a connected-line update: SIP UPDATE or re-INVITE)."""
@@ -469,7 +487,7 @@ class Controller:
         async def watch() -> None:
             deadline = time.monotonic() + self.s.live_wait
             while time.monotonic() < deadline:
-                await asyncio.sleep(0.4)
+                await asyncio.sleep(0.15)
                 try:
                     if path.stat().st_mtime >= since:
                         ready.set_result(path.read_text(encoding="utf-8"))

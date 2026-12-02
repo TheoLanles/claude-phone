@@ -296,6 +296,7 @@ def test_dial_in_live_reads_claudes_reply_and_listens_again(ctl, monkeypatch):
     assert ctl.typed == [(301, "[On the phone, live] What time is it?"), (301, "[On the phone, live] And tomorrow?")]
     assert "tts:It's noon ." in call.played
     assert "tts:(the code is on screen) Same time, see docs." in call.played
+    assert call.played[call.played.index("tts:It's noon .") + 1] == "beep"  # the beep comes after the reply
     assert call.played[-1] == "tts:" + tts.PHRASES["goodbye"]
 
 
@@ -339,3 +340,28 @@ def test_speakable_cuts_long_replies():
     long = "First point is fine. " * 40
     out = tts.speakable(long, limit=100)
     assert out.endswith(tts.WORDS["more_on_screen"]) and len(out) < 150
+
+
+def test_long_replies_are_spoken_sentence_by_sentence(ctl, monkeypatch):
+    ctl.s.live_calls = True
+    registry.register("s", "repo", "main", None, "/r", "tab")
+    ctl.heard = ["Ideas?"]
+    reply = ("For your todo list I would add three things, starting with editing a task in place with a double click. "
+             "Then colour categories. And a counter. Shall I start?")
+    monkeypatch.setattr(hold, "render", lambda: "music")
+
+    def type_into(sess, text, source):
+        hooks.save_reply(sess.session_id, {"last_assistant_message": reply})
+        return "sent"
+    monkeypatch.setattr(inject, "type_into", type_into)
+    call = FakeCall()
+    run(ctl.dial_session(call, 301))
+    after_music = call.played[call.played.index("music") + 1:]
+    spoken = [m for m in after_music if m.startswith("tts:") and m != "tts:" + tts.PHRASES["goodbye"]]
+    assert spoken[0] == "tts:For your todo list I would add three things,"  # short first piece: heard sooner
+    assert len(spoken) == 4 and " ".join(s[4:] for s in spoken) == reply
+
+
+def test_sentences_merges_fragments():
+    assert tts.sentences("Oui. Bien sûr, je m'en occupe tout de suite. Fini !") == [
+        "Oui. Bien sûr, je m'en occupe tout de suite.", "Fini !"]

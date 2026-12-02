@@ -294,6 +294,24 @@ def speakable(text: str, limit: int = 450) -> str:
     return (cut[:end + 1] if end > limit // 3 else cut.rsplit(" ", 1)[0] + "…") + " " + WORDS["more_on_screen"]
 
 
+def sentences(text: str, first_max: int = 90) -> list[str]:
+    """Split speech into sentences so the first can play while the rest render. The first piece is kept short
+    (cut at a comma) because the caller waits for it; pieces under 25 characters ride with the next one."""
+    parts = [p for p in re.split(r"(?<=[.!?…;:])\s+", text.strip()) if p]
+    if parts and len(parts[0]) > first_max:
+        head = parts[0]
+        cut = head.find(", ", 30)
+        if 0 < cut < first_max:
+            parts[0:1] = [head[:cut + 1], head[cut + 2:]]
+    out: list[str] = []
+    for p in parts:
+        if out and len(out[-1]) < 25:
+            out[-1] = f"{out[-1]} {p}"
+        else:
+            out.append(p)
+    return out
+
+
 def plural(n: int, word: str) -> str:
     """plural(2, "session") -> "sessions", in the configured language."""
     return WORDS[word if n == 1 else word + "s"]
