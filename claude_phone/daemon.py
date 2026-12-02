@@ -321,6 +321,7 @@ class Controller:
         try:
             if self.line.locked():
                 await call.answer()
+                await self.settle()
                 await call.play(tts.phrase("busy"))
                 return
             async with self.line:
@@ -328,6 +329,7 @@ class Controller:
                 # name sent afterwards in a re-INVITE or UPDATE.
                 await self.show_name(call, line_name(exten, self.s), answered=False, number=exten)
                 await call.answer()
+                await self.settle()
                 if exten == self.s.voicemail_ext:
                     await self.voicemail(call)
                 elif exten == self.s.operator_ext:
@@ -485,6 +487,11 @@ class Controller:
         finally:
             if not upcoming.done():
                 upcoming.cancel()
+
+    async def settle(self) -> None:
+        """A moment after the answer before speaking: the phone opens its audio path (and Opus starts up)
+        only once the call is up, so a prompt played at once loses its first syllables."""
+        await asyncio.sleep(self.s.answer_settle)
 
     async def show_name(self, call: Call, name: str | None, answered: bool = True, number: str | None = None) -> None:
         """Put the line's name on the caller's screen. Before the answer it goes in the 200 OK's
@@ -733,6 +740,7 @@ class Controller:
                                      return_when=asyncio.FIRST_COMPLETED)
         if answered in done:
             lg.info("call answered for %s", c["label"])
+            await self.settle()
             return call, ""
         self.ari.cancel_wait(answered)
         cause = call.gone.result().get("cause_txt") if call.gone in done else "timeout"

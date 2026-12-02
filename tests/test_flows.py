@@ -43,6 +43,7 @@ def ctl(monkeypatch):
     c.s = daemon.config.load()
     c.s.live_calls = False  # the live conversation has its own tests below
     c.s.live_wait = 5
+    c.s.answer_settle = 0
     c.line = asyncio.Lock()
     c.meeting, c.window, c.released, c.phone_dnd, c.dnd_ours = None, set(), set(), False, False
 
