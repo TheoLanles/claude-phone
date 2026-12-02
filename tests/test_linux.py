@@ -112,3 +112,24 @@ def test_piper_ignores_mac_voice_names(monkeypatch):
     with pytest.raises(RuntimeError):
         tts.PROVIDERS["piper"].render("hi", "fr_FR-siwis-medium", None)
     assert seen == [config.load().piper_voice, "fr_FR-siwis-medium"]
+
+
+def test_piper_speaker_suffix(monkeypatch, tmp_path):
+    calls = []
+
+    class Voice:
+        class config:
+            speaker_id_map = {"jessica": 0, "pierre": 1}
+
+        def synthesize_wav(self, text, w, syn_config=None):
+            calls.append(syn_config.speaker_id if syn_config else None)
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)  # so the wave file can close
+            raise RuntimeError("stop")
+    loaded = []
+    monkeypatch.setattr(tts, "_piper", lambda v: loaded.append(v) or Voice())
+    for voice in ("fr_FR-upmc-medium:pierre", "fr_FR-upmc-medium:0", "fr_FR-upmc-medium"):
+        with pytest.raises(RuntimeError):
+            tts.PROVIDERS["piper"].render("salut", voice, tmp_path / "x.wav")
+    assert loaded == ["fr_FR-upmc-medium"] * 3 and calls == [1, 0, None]
+    with pytest.raises(ValueError, match="jessica, pierre"):
+        tts.PROVIDERS["piper"].render("salut", "fr_FR-upmc-medium:bob", tmp_path / "x.wav")

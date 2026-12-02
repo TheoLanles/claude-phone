@@ -433,7 +433,9 @@ class Controller:
             # read out on this call, or by ringing back once the caller has hung up.
             marker = tts.WORDS["live" if on_line else "by_phone"]
             typed = " ".join(x for x in (marker, "" if first_sent else prefix, text) if x)
-            since = time.time()
+            # The Stop hook writes a fresh reply file: clear the last one so its appearance means "answered".
+            # (Comparing mtimes missed quick replies: file times come from a coarser clock than time.time().)
+            hooks.reply_path(sess.session_id).unlink(missing_ok=True)
             result = await asyncio.to_thread(inject.type_into, sess, typed, source)
             if result == "sent":
                 first_sent = first_sent or text
@@ -442,7 +444,7 @@ class Controller:
                     said = {"sent": "sent_reply", "notrunning": "not_running"}.get(result, "inject_failed")
                     await call.play(tts.phrase(said))
                 return first_sent
-            reply = await self.await_reply(call, sess, since)
+            reply = await self.await_reply(call, sess)
             if reply is None:
                 lg.info("dial-in %s: no reply within %ss, left on screen", ext, self.s.live_wait)
                 await call.play(tts.phrase("reply_timeout"))
@@ -479,8 +481,8 @@ class Controller:
         except Exception as e:
             lg.info("connected line name not set: %r", e)
 
-    async def await_reply(self, call: Call, sess: registry.Session, since: float) -> str | None:
-        """Hold music until the session's Stop hook saves a reply newer than `since`; None after live_wait."""
+    async def await_reply(self, call: Call, sess: registry.Session) -> str | None:
+        """Hold music until the session's Stop hook saves its reply; None after live_wait."""
         path = hooks.reply_path(sess.session_id)
         ready = asyncio.get_running_loop().create_future()
 
@@ -489,7 +491,7 @@ class Controller:
             while time.monotonic() < deadline:
                 await asyncio.sleep(0.15)
                 try:
-                    if path.stat().st_mtime >= since:
+                    if path.exists():
                         ready.set_result(path.read_text(encoding="utf-8"))
                         return
                 except FileNotFoundError:

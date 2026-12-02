@@ -25,7 +25,7 @@ def test_french_switches_everything(toml):
     toml('language = "fr"\n')
     s = config.load()
     assert (s.piper_voice, s.operator_voice, s.whisper_language) == (
-        "fr_FR-tom-medium", "fr_FR-siwis-medium", "fr")
+        "fr_FR-upmc-medium:pierre", "fr_FR-siwis-medium", "fr")
     assert tts.PHRASES["sent"] == "Envoyé."
     assert tts.OPERATOR["greeting"] == "Secrétariat, j'écoute ?"
     assert tts.WORDS["transfer_to"].format(label="api") == "Je te passe api."

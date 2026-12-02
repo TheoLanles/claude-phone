@@ -65,13 +65,23 @@ class Piper(Provider):
     name = "piper"
 
     def render(self, text: str, voice: str | None, out_wav: Path) -> None:
-        if not voice or not PIPER_NAME.match(voice):  # e.g. a macOS voice name left in an old config
+        if not voice or not PIPER_NAME.match(voice.partition(":")[0]):  # e.g. a macOS voice name in an old config
             voice = config.load().piper_voice
-        v = _piper(voice)
+        # "model:speaker" picks one voice of a multi-speaker model, by name or number: fr_FR-upmc-medium:pierre
+        model, _, speaker = voice.partition(":")
+        v = _piper(model)
+        syn = None
+        if speaker:
+            ids = v.config.speaker_id_map or {}
+            sid = int(speaker) if speaker.isdigit() else ids.get(speaker)
+            if sid is None:
+                raise ValueError(f"{model} has no speaker {speaker!r} (it has: {', '.join(ids) or 'one voice'})")
+            from piper import SynthesisConfig
+            syn = SynthesisConfig(speaker_id=sid)
         with tempfile.TemporaryDirectory() as td:
             raw = Path(td) / "t.wav"
             with wave.open(str(raw), "wb") as w:
-                v.synthesize_wav(text, w)
+                v.synthesize_wav(text, w, syn_config=syn)
             _to_wav16(raw, out_wav)
 
 

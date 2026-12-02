@@ -124,7 +124,7 @@ LANGUAGES = ("en", "fr")
 # Defaults that follow `language`, for keys config.toml leaves out.
 LANGUAGE_DEFAULTS = {
     "fr": {
-        "piper_voice": "fr_FR-tom-medium",
+        "piper_voice": "fr_FR-upmc-medium:pierre",  # 22 kHz: about twice as fast as fr_FR-tom (44 kHz)
         "operator_voice": "fr_FR-siwis-medium",
         "whisper_voice": "fr_FR-siwis-low",
         "whisper_text": "Psst. Tu as une réunion.",
