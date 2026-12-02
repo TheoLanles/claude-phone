@@ -192,6 +192,11 @@ class Call:
     async def answer(self) -> None:
         await self._chan("POST", f"/channels/{self.id}/answer")
 
+    async def silence(self) -> None:
+        """Send silence whenever nothing plays (playbacks pause it). A channel idle in Stasis sends no
+        packets at all, and an Opus phone fills those gaps with white noise."""
+        await self._chan("POST", f"/channels/{self.id}/silence")
+
     async def hangup(self) -> None:
         if not self.gone.done():
             await self.ari.delete(f"/channels/{self.id}", ok404=True)

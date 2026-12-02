@@ -15,6 +15,9 @@ class FakeCall:
         self.digits = list(digits)  # what each interruptible play returns
         self.recordings = list(recordings)
 
+    async def silence(self):
+        pass
+
     async def play(self, *media, interrupt="", until=None):
         self.played.extend(media)
         if until is not None:  # hold music: plays until the awaited thing happens
