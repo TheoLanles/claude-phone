@@ -34,7 +34,7 @@ FILLER = {"the", "a", "an", "on", "in", "to", "for", "of", "please", "branch", "
           "plait", "plaît", "vous", "te", "tu", "bonjour", "salut", "euh", "ben", "alors", "et", "ou", "qui",
           "poste", "numéro",
           # "Claude" (and how whisper mishears it) names no session: every session is Claude
-          "claude", "clude", "cloud", "claud"}
+          "claude", "clude", "cloud", "claud", "coud", "clode", "glaude"}
 DIGITS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
           "six": "6", "seven": "7", "eight": "8", "nine": "9",
     "zéro": "0", "zero": "0", "un": "1", "deux": "2", "trois": "3", "quatre": "4", "cinq": "5",

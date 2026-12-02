@@ -77,6 +77,8 @@ FR_ANGLICISMS = ("On parle de la web app, de la todo list, de la team, du backen
                  "d'un fix, d'un commit, d'un push, d'un merge, d'une pull request, de la branche main, "
                  "du build, du deploy, de la review, du meeting et du call.")
 FR_CORRECTIONS = [
+    # "Claude" heard as "coud", "clode", "glaude"... ("cloud" stays: it's a word people say)
+    (r"\b(?:coud|cl[oô]+de?|clod|claud|clude|glaude|klod|cload)\b", "Claude"),
     (r"\btout[- ]?dou[xs]?\b", "todo"),
     (r"\bto[- ]do\b", "todo"),
     (r"\b(?:ou[eèé]+be?|w[eèé]+be?)\b", "web"),

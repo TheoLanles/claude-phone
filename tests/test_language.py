@@ -115,6 +115,8 @@ def test_english_words_in_french_speech(toml):
     assert fix("Ajoute ça à la tout doux de la ouèbe app.") == "Ajoute ça à la todo de la web app."
     assert fix("Préviens la time et fais une poule request.") == "Préviens la team et fais une pull request."
     assert fix("Ouvre Laterre.") == "Ouvre Laters."
+    assert fix("Salut coud, tu es là ? Merci clode.") == "Salut Claude, tu es là ? Merci Claude."
+    assert fix("Déploie sur le cloud, il coude.") == "Déploie sur le cloud, il coude."
     assert fix("Fais un commis et un pouche du frontant et du baccaine.") == \
         "Fais un commit et un push du frontend et du backend."
     assert fix("Le buid, puis le de poids.") == "Le build, puis le deploy."
