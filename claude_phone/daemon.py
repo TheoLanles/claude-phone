@@ -324,8 +324,10 @@ class Controller:
                 await call.play(tts.phrase("busy"))
                 return
             async with self.line:
+                # Before answering, so the name rides in the 200 OK: many desk phones (Grandstream) ignore a
+                # name sent afterwards in a re-INVITE or UPDATE.
+                await self.show_name(call, line_name(exten, self.s), answered=False)
                 await call.answer()
-                await self.show_name(call, line_name(exten, self.s))
                 if exten == self.s.voicemail_ext:
                     await self.voicemail(call)
                 elif exten == self.s.operator_ext:
@@ -484,12 +486,14 @@ class Controller:
             if not upcoming.done():
                 upcoming.cancel()
 
-    async def show_name(self, call: Call, name: str | None) -> None:
-        """Put the line's name on the caller's screen (a connected-line update: SIP UPDATE or re-INVITE)."""
+    async def show_name(self, call: Call, name: str | None, answered: bool = True) -> None:
+        """Put the line's name on the caller's screen. Before the answer it goes in the 200 OK's
+        P-Asserted-Identity / Remote-Party-ID ("i": no separate update); after, as a re-INVITE or UPDATE."""
         if not name:
             return
         try:
-            await self.ari.post(f"/channels/{call.id}/variable", variable="CONNECTEDLINE(name)", value=name)
+            var = "CONNECTEDLINE(name)" if answered else "CONNECTEDLINE(name,i)"
+            await self.ari.post(f"/channels/{call.id}/variable", variable=var, value=name)
         except Exception as e:
             lg.info("connected line name not set: %r", e)
 
