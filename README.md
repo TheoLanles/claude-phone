@@ -65,14 +65,48 @@ Le matériel testé est le Grandstream (poste 200) et Linphone. La configuration
 
 ## Commandes
 
+`phone -h` liste tout, groupé par thème, et `phone COMMANDE -h` détaille une commande. Pour rendre `phone`
+disponible dans tous les dossiers, lance une fois `.venv/bin/phone link`.
+
+**Au quotidien**
+
 ```bash
-phone status | list | vm             # état, sessions, messagerie
-phone restart daemon                 # après un changement de config
-phone config                         # régénère la config Asterisk
-phone hold-music --file musique.wav  # musique d'attente (--reset pour revenir à celle d'origine)
-phone smb add code //192.168.1.27/Data/Code -u theo   # demande le mot de passe
-tail -f ~/.claude-phone/logs/phone.log
+phone status                  # services, poste enregistré, santé
+phone list                    # sessions Claude en ligne et leur numéro (301…)
+phone attach                  # rejoindre Claude dans tmux (Ctrl-b d pour ressortir)
+phone vm                      # questions laissées en messagerie
+phone logs -f                 # journal du daemon en direct (ou : phone logs asterisk / whisper)
+phone restart [daemon]        # redémarrer un service, ou tous
 ```
+
+**Réglages** (appliqués tout de suite, config.toml garde ses commentaires)
+
+```bash
+phone codec g722              # ou opus, ulaw… ; sans argument : le codec actuel
+phone whisper base-q8_0       # modèle de transcription (small-q8_0 : plus précis, plus lent) ; --beam 5
+phone voice claude fr_FR-upmc-medium:pierre   # voix de Claude (ou operator, whisper)
+phone config show [mot]       # tous les réglages, * = changés dans config.toml
+phone config set live_patience 6
+phone config unset codecs     # retour au défaut
+phone config edit             # ouvrir config.toml, puis appliquer
+phone hold-music --file musique.wav   # musique d'attente (--reset : celle d'origine)
+```
+
+**Partages SMB** (dossiers d'une autre machine, pour Claude)
+
+```bash
+phone smb add code //192.168.1.27/Data/Code -u theo   # demande le mot de passe, jamais montré à Claude
+phone smb list                # partages enregistrés
+phone smb test code           # vérifier la connexion
+phone smb ls code [dossier]   # lister un dossier
+phone smb rm code
+```
+
+Ensuite, dis à Claude « travaille sur le partage code » : il copie le dossier, travaille dessus, puis renvoie
+les fichiers modifiés (`smb_pull` / `smb_push`), sans écraser ce qui a changé entre-temps.
+
+**Depuis Windows** : un `phone.cmd` placé dans le PATH lance la même commande sur la CT
+(`ssh -t -q -i <clé> claude@192.168.1.23 phone %*`), voir [docs/INSTALL-LXC-fr.md](docs/INSTALL-LXC-fr.md).
 
 ## Tests
 
@@ -84,7 +118,7 @@ Les tests utilisent un dossier temporaire et un faux appel. Ils n'ont besoin ni 
 
 ## Dépannage
 
-- **Pas de son :** vérifie `lan_ip`, puis lance `phone config && phone restart asterisk`.
+- **Pas de son :** vérifie `lan_ip` (`phone config get lan_ip`), puis lance `phone config && phone restart asterisk`.
 - **Le poste ne s'enregistre pas :** `phone status` liste les contacts, et `phone secret sip` affiche le mot de passe SIP.
 - **Texte non tapé :** la session doit apparaître dans `phone list`, et le panneau tmux doit exécuter `claude`.
 - **Nom absent de l'écran :** il faut `send_pai` / `send_rpid` sur le poste, déjà présents dans `asterisk/pjsip.conf.tmpl`.
