@@ -715,8 +715,8 @@ def main() -> None:
     add("daemon", cmd_daemon, hidden)
     add("mcp", cmd_mcp, hidden)
 
-    if len(sys.argv) == 1:
-        p.print_help()
+    if sys.argv[1:] in ([], ["-h"], ["--help"], ["help"], ["aide"]):
+        print(f"usage: {p.usage}\n\n{p.description}")  # the grouped help, not argparse's flat list
         return
     a = p.parse_args()
     a.fn(a)
