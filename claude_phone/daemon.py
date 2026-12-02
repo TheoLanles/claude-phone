@@ -357,7 +357,8 @@ class Controller:
                 candidates = sessions
                 await call.play(tts.op(tts.OPERATOR["again"]), tts.beep())
                 continue
-            options = " or ".join(f"{tts.spoken_label(c.label)}, extension {c.ext}" for c in candidates[:3])
+            options = tts.WORDS["or"].join(f"{tts.spoken_label(c.label)}, {tts.WORDS['extension']} {c.ext}"
+                                            for c in candidates[:3])
             await call.play(await tts.op_async(tts.OPERATOR["which"].format(options=options)), tts.beep())
         await call.play(tts.op(tts.OPERATOR["unplaced" if sessions else "nobody"]))
 
@@ -509,7 +510,7 @@ class Controller:
         if not n:
             await call.play(tts.phrase("allhands_none"))
             return
-        intro = await tts.render_async(tts.PHRASES["allhands_intro"].format(n=n, sessions="session" if n == 1 else "sessions"))
+        intro = await tts.render_async(tts.PHRASES["allhands_intro"].format(n=n, sessions=tts.plural(n, "session")))
         await call.play(intro, tts.beep())
         name = f"all-{int(time.time())}"
         ended, d = await call.record(name, self.s.record_seconds)
@@ -527,7 +528,7 @@ class Controller:
         lg.info("all-hands sent to %s sessions", sent)
         if call.up:
             await call.play(await tts.render_async(
-                tts.PHRASES["allhands_sent"].format(n=sent, sessions="session" if sent == 1 else "sessions")))
+                tts.PHRASES["allhands_sent"].format(n=sent, sessions=tts.plural(sent, "session"))))
 
     async def transcribe(self, name: str, extra: str = "") -> str | None:
         """Transcript ('' if silent), or None on failure."""
@@ -741,7 +742,7 @@ class Controller:
         reason = self.sentence(body.get("reason"))
         handover = " ".join((body.get("handover") or "").split())
         script = (f"{c['intro']}. " + (f"{reason} " if reason else "")
-                  + f"Putting you through to {tts.spoken_label(target.label)}.")
+                  + tts.WORDS["transfer_to"].format(label=tts.spoken_label(target.label)))
         lg.info("transfer from %s to ext=%s %s: %r", c["label"], target.ext, target.label, reason)
         speech = asyncio.create_task(tts.render_async(script, c["repo"]))
 
@@ -782,7 +783,7 @@ class Controller:
             await call.play(tts.phrase("vm_none"))
             return
         n = len(items)
-        intro = tts.render(tts.PHRASES["vm_intro"].format(n=n, questions="question" if n == 1 else "questions"))
+        intro = tts.render(tts.PHRASES["vm_intro"].format(n=n, questions=tts.plural(n, "question")))
         await call.play(intro, tts.phrase("vm_keys"))
         for vm in items:
             if not call.up:

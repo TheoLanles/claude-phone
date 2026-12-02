@@ -50,3 +50,10 @@ def test_nothing_matches():
 def test_back_alone_is_not_the_backend():
     assert match("Can you turn them back on again?", LIVE)[0] is None
     assert match("the back end", LIVE)[0].ext == 303
+
+
+def test_french_requests():
+    assert spoken_extension("le poste trois zéro un s'il te plaît") == 301
+    assert match("Passe-moi le serveur.", LIVE)[0].ext == 303
+    assert match("Je voudrais parler au site, s'il vous plaît.", LIVE)[0].ext == 303
+    assert match("la branche ags du projet lemon stand", LIVE)[0].ext == 304

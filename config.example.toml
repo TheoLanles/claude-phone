@@ -1,5 +1,6 @@
 # Copy to ~/.claude-phone/config.toml. Every key is optional.
 owner_name = "Sam"      # spoken and typed as "Sam"; the tools become call_sam and notify_sam
+language = "en"         # "fr": prompts, operator, voices, whisper and Claude's spoken messages in French
 # lan_ip = "192.168.1.50"     # default: this host's address. Pin it once the router reserves it
 # lan_cidr = "192.168.1.0/24" # default: lan_ip's /24. Only phones in this range may register
 desk_ext = "200"        # SIP desk phone (Yealink T31P)
@@ -12,15 +13,15 @@ callerid_max = 18
 
 # Speech to text (whisper.cpp, local). On a CPU-only container, a smaller model answers faster:
 # whisper_model = "ggml-base-q5_1.bin"   # default ggml-large-v3-turbo-q5_0.bin (~550 MB, best accuracy); docs/INSTALL-LXC-fr.md has timings
-whisper_language = "en"  # the language you speak: "fr", "en", ... or "auto"
+# whisper_language = "en"  # the language you speak; follows `language` unless set ("auto" detects it)
 whisper_threads = 4      # about the number of cores given to the container
 
 # Text to speech (Piper, local, free). Voices download on first use; list: https://huggingface.co/rhasspy/piper-voices
-# The built-in prompts are in English, so an English voice reads them best.
+# With language = "fr" the voices default to fr_FR-tom-medium (Claude) and fr_FR-siwis-medium (operator).
 tts_provider = "piper"  # or "elevenlabs" (ELEVENLABS_API_KEY or `elevenlabs` in ~/.claude-phone/secrets.json)
-piper_voice = "en_GB-alan-medium"            # French: "fr_FR-siwis-medium", "fr_FR-tom-medium"
+# piper_voice = "en_GB-alan-medium"          # French: "fr_FR-tom-medium", "fr_FR-siwis-medium"
 operator_provider = "piper"                  # dial 0
-operator_voice = "en_GB-jenny_dioco-medium"
+# operator_voice = "en_GB-jenny_dioco-medium"
 
 # Per-repo voices
 # [repo_voices.lemon-stand]

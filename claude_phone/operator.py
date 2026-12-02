@@ -18,16 +18,29 @@ SYNONYMS = {
     "main": {"main", "master"},
     "master": {"master", "main"},
     "phone": {"phone"},
+    # French
+    "serveur": {"be", "backend", "api", "server"},
+    "principale": {"main", "master"},
+    "principal": {"main", "master"},
+    "téléphone": {"phone"},
 }
 FILLER = {"the", "a", "an", "on", "in", "to", "for", "of", "please", "branch", "repo", "session", "put", "me",
           "through", "can", "i", "speak", "talk", "with", "get", "connect", "and", "one", "um", "uh", "like",
-          "id", "i'd", "would", "want", "just", "that", "this", "is", "it", "be", "there", "hi", "hello"}
+          "id", "i'd", "would", "want", "just", "that", "this", "is", "it", "be", "there", "hi", "hello",
+          # French
+          "le", "la", "les", "l", "un", "une", "des", "de", "du", "d", "au", "aux", "à", "sur", "pour", "avec",
+          "moi", "m", "passe", "passez", "passer", "mets", "mettre", "parler", "parle", "joindre", "veux",
+          "voudrais", "je", "j", "est", "c", "ce", "cette", "cet", "branche", "dépôt", "projet", "s", "il",
+          "plait", "plaît", "vous", "te", "tu", "bonjour", "salut", "euh", "ben", "alors", "et", "ou", "qui",
+          "poste", "numéro"}
 DIGITS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
-          "six": "6", "seven": "7", "eight": "8", "nine": "9"}
+          "six": "6", "seven": "7", "eight": "8", "nine": "9",
+    "zéro": "0", "zero": "0", "un": "1", "deux": "2", "trois": "3", "quatre": "4", "cinq": "5",
+    "sept": "7", "huit": "8", "neuf": "9"}
 
 
 def _tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return re.findall(r"[a-z0-9à-ÿ]+", text.lower())
 
 
 def _name_tokens(s: Session) -> set[str]:
@@ -41,7 +54,7 @@ def _name_tokens(s: Session) -> set[str]:
 
 
 def spoken_extension(text: str) -> int | None:
-    """'three oh one' or '301' -> 301."""
+    """'three oh one', 'trois zéro un' or '301' -> 301."""
     m = re.search(r"\b([1-9]\d\d)\b", text)
     if m:
         return int(m.group(1))

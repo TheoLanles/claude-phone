@@ -31,6 +31,9 @@ CONFIG_FILE = HOME / "config.toml"
 class Settings:
     # Who the phone is for. Spoken and typed as this name; the MCP tools become call_<name> and notify_<name>.
     owner_name: str = "the user"
+    # Language of everything the phone says and of what Claude writes to be spoken: "en" or "fr". "fr" also
+    # switches the voices, the meeting whisper and whisper_language to French unless config.toml sets them.
+    language: str = "en"
     # Empty: this host's address on its default route, and that /24. Pin both once the host has a DHCP reservation.
     lan_ip: str = ""
     lan_cidr: str = ""
@@ -52,7 +55,7 @@ class Settings:
     # large-v3-turbo-q5_0 is the original pick (0.3 s/clip on Apple Silicon). On a CPU-only container it takes
     # a few seconds per clip; ggml-small-q5_1.bin or ggml-base.bin are faster if the box is modest.
     whisper_model: str = "ggml-large-v3-turbo-q5_0.bin"
-    # Language you speak to Claude in: "en", "fr", ... or "auto". The prompts it speaks back stay in English.
+    # Language you speak to Claude in: "en", "fr", ... or "auto". Follows `language` unless set.
     whisper_language: str = "en"
     whisper_threads: int = 4
     ring_seconds: int = 25
@@ -109,13 +112,30 @@ class Settings:
         return f"http://127.0.0.1:{self.whisper_port}"
 
 
+LANGUAGES = ("en", "fr")
+# Defaults that follow `language`, for keys config.toml leaves out.
+LANGUAGE_DEFAULTS = {
+    "fr": {
+        "piper_voice": "fr_FR-tom-medium",
+        "operator_voice": "fr_FR-siwis-medium",
+        "whisper_voice": "fr_FR-siwis-low",
+        "whisper_text": "Psst. Tu as une réunion.",
+        "whisper_language": "fr",
+    },
+}
+
+
 def load() -> Settings:
     s = Settings()
-    if CONFIG_FILE.exists():
-        data = tomllib.loads(CONFIG_FILE.read_text())
-        for k, v in data.items():
-            if hasattr(s, k):
-                setattr(s, k, v)
+    data = tomllib.loads(CONFIG_FILE.read_text(encoding="utf-8")) if CONFIG_FILE.exists() else {}
+    for k, v in data.items():
+        if hasattr(s, k):
+            setattr(s, k, v)
+    if s.language not in LANGUAGES:
+        s.language = "en"
+    for k, v in LANGUAGE_DEFAULTS.get(s.language, {}).items():
+        if k not in data:
+            setattr(s, k, v)
     if not s.lan_ip:
         s.lan_ip = detect_lan_ip() or ""
     if s.lan_ip and not s.lan_cidr:

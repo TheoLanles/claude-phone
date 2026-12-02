@@ -12,6 +12,7 @@ import tempfile
 import threading
 import urllib.request
 import wave
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import config, keychain
@@ -186,29 +187,85 @@ def beep() -> str:
     return f"sound:{base}"
 
 
+class ByLanguage(Mapping):
+    """A table per language; reads pick the one for `language` in config.toml (English when missing)."""
+
+    def __init__(self, tables: dict[str, dict[str, str]]):
+        self.tables = tables
+
+    def _table(self) -> dict[str, str]:
+        return self.tables.get(config.load().language) or self.tables["en"]
+
+    def __getitem__(self, key: str) -> str:
+        return self._table().get(key) or self.tables["en"][key]
+
+    def __iter__(self):
+        return iter(self.tables["en"])
+
+    def __len__(self) -> int:
+        return len(self.tables["en"])
+
+
 # Fixed phrases, pre-rendered by `phone prerender` and on daemon start.
-PHRASES = {
-    "no_session": "There's no session on that extension.",
-    "vm_none": "You have no messages. Back to work.",
-    "vm_intro": "You have {n} {questions} waiting.",
-    "vm_done": "That's everything. The message light is off.",
-    "vm_from": "Question from {label}.",
-    "vm_keys": "Answer after the beep. Press hash to skip, or seven to delete.",
-    "vm_saved": "Got it.",
-    "vm_skipped": "Skipped.",
-    "vm_deleted": "Deleted.",
-    "vm_session_gone": "That session has closed, so I've kept your answer in the log.",
-    "connected": "You're through to {label}.",
-    "sent": "Sent.",
-    "nothing_heard": "I didn't catch anything, so nothing was sent.",
-    "transcribe_failed": "Sorry, I couldn't transcribe that. Nothing was sent.",
-    "inject_failed": "I couldn't reach that tab. Nothing was sent.",
-    "busy": "The line's busy.",
-    "goodbye": "That's all. Bye!",
-    "allhands_none": "There are no live sessions to talk to.",
-    "allhands_intro": "All hands. Your message goes to {n} {sessions}.",
-    "allhands_sent": "Sent to {n} {sessions}.",
-}
+PHRASES = ByLanguage({
+    "en": {
+        "no_session": "There's no session on that extension.",
+        "vm_none": "You have no messages. Back to work.",
+        "vm_intro": "You have {n} {questions} waiting.",
+        "vm_done": "That's everything. The message light is off.",
+        "vm_from": "Question from {label}.",
+        "vm_keys": "Answer after the beep. Press hash to skip, or seven to delete.",
+        "vm_saved": "Got it.",
+        "vm_skipped": "Skipped.",
+        "vm_deleted": "Deleted.",
+        "vm_session_gone": "That session has closed, so I've kept your answer in the log.",
+        "connected": "You're through to {label}.",
+        "sent": "Sent.",
+        "nothing_heard": "I didn't catch anything, so nothing was sent.",
+        "transcribe_failed": "Sorry, I couldn't transcribe that. Nothing was sent.",
+        "inject_failed": "I couldn't reach that tab. Nothing was sent.",
+        "busy": "The line's busy.",
+        "goodbye": "That's all. Bye!",
+        "allhands_none": "There are no live sessions to talk to.",
+        "allhands_intro": "All hands. Your message goes to {n} {sessions}.",
+        "allhands_sent": "Sent to {n} {sessions}.",
+    },
+    "fr": {
+        "no_session": "Il n'y a aucune session sur ce poste.",
+        "vm_none": "Tu n'as aucun message. Au travail !",
+        "vm_intro": "Tu as {n} {questions} en attente.",
+        "vm_done": "C'est tout. Le voyant des messages est éteint.",
+        "vm_from": "Question de {label}.",
+        "vm_keys": "Réponds après le bip. Appuie sur dièse pour passer, ou sur sept pour supprimer.",
+        "vm_saved": "C'est noté.",
+        "vm_skipped": "Je passe.",
+        "vm_deleted": "Supprimé.",
+        "vm_session_gone": "Cette session est fermée, alors j'ai gardé ta réponse dans le journal.",
+        "connected": "Tu es en ligne avec {label}.",
+        "sent": "Envoyé.",
+        "nothing_heard": "Je n'ai rien entendu, donc rien n'a été envoyé.",
+        "transcribe_failed": "Désolé, je n'ai pas réussi à transcrire. Rien n'a été envoyé.",
+        "inject_failed": "Je n'arrive pas à joindre cette session. Rien n'a été envoyé.",
+        "busy": "La ligne est occupée.",
+        "goodbye": "C'est tout. Salut !",
+        "allhands_none": "Il n'y a aucune session active à qui parler.",
+        "allhands_intro": "Message à tout le monde. Il partira vers {n} {sessions}.",
+        "allhands_sent": "Envoyé à {n} {sessions}.",
+    },
+})
+
+# Words the daemon builds sentences from.
+WORDS = ByLanguage({
+    "en": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
+           "or": " or ", "extension": "extension", "transfer_to": "Putting you through to {label}."},
+    "fr": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
+           "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}."},
+})
+
+
+def plural(n: int, word: str) -> str:
+    """plural(2, "session") -> "sessions", in the configured language."""
+    return WORDS[word if n == 1 else word + "s"]
 
 
 def phrase(key: str, repo: str | None = None, **kw) -> str:
@@ -222,19 +279,35 @@ def spoken_label(label: str) -> str:
     return f"{clean(repo)}, {clean(branch)}" if branch else clean(repo)
 
 
-OPERATOR = {
-    "greeting": "Operator, how can I help?",
-    "connecting": "Putting you through to {label}. Hold the line.",
-    "which": "I've got {options}. Which one would you like?",
-    "unplaced": "Sorry caller, I can't place that one. Try dialling the extension directly. Goodbye!",
-    "again": "Sorry caller, I didn't catch that. Who was it you wanted?",
-    "nobody": "Sorry caller, there's nobody on the switchboard right now. Goodbye!",
-    "else": "Anything else?",
-    "bye": "Righto. Goodbye!",
-    "hold": "{label} is busy on a task. Please hold, and I'll put you through the moment it's done. "
-            "Or press hash to leave your message now.",
-    "important": "Your call is important to us. Please continue to hold, or press hash to leave your message now.",
-}
+OPERATOR = ByLanguage({
+    "en": {
+        "greeting": "Operator, how can I help?",
+        "connecting": "Putting you through to {label}. Hold the line.",
+        "which": "I've got {options}. Which one would you like?",
+        "unplaced": "Sorry caller, I can't place that one. Try dialling the extension directly. Goodbye!",
+        "again": "Sorry caller, I didn't catch that. Who was it you wanted?",
+        "nobody": "Sorry caller, there's nobody on the switchboard right now. Goodbye!",
+        "else": "Anything else?",
+        "bye": "Righto. Goodbye!",
+        "hold": "{label} is busy on a task. Please hold, and I'll put you through the moment it's done. "
+                "Or press hash to leave your message now.",
+        "important": "Your call is important to us. Please continue to hold, or press hash to leave your message now.",
+    },
+    "fr": {
+        "greeting": "Standard, j'écoute ?",
+        "connecting": "Je vous passe {label}. Ne quittez pas.",
+        "which": "J'ai {options}. Lequel voulez-vous ?",
+        "unplaced": "Désolée, je ne trouve pas votre correspondant. Composez directement son poste. Au revoir !",
+        "again": "Pardon, je n'ai pas compris. Qui souhaitez-vous joindre ?",
+        "nobody": "Désolée, il n'y a personne au standard pour le moment. Au revoir !",
+        "else": "Autre chose ?",
+        "bye": "Très bien. Au revoir !",
+        "hold": "{label} est occupé sur une tâche. Ne quittez pas, je vous le passe dès qu'il a fini. "
+                "Ou appuyez sur dièse pour laisser votre message tout de suite.",
+        "important": "Votre appel est important pour nous. Merci de patienter, ou appuyez sur dièse pour laisser "
+                     "votre message tout de suite.",
+    },
+})
 
 
 def prerender() -> int:

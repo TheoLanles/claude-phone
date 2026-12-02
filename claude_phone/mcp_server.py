@@ -119,9 +119,22 @@ async def transfer_call(to: str, reason: str, handover: str | None = None, from_
 
 # Tool names and descriptions carry the owner's name: call_sam, notify_sam for owner_name = "Sam".
 S = config.load()
+# What Claude writes is spoken by a voice in this language, so it must write in it too.
+SPEAK_IN = {
+    "fr": "\n\nLanguage: {owner} speaks French and the phone's voice is French. Write every spoken or on-screen "
+          "field (question, context, message, reason, screen) in natural spoken French, addressing {owner} as "
+          "\"tu\"; say \"les détails sont sur ton écran\" instead of \"details are on your screen\".",
+}
+
+
+def describe(fn) -> str:
+    doc = fn.__doc__ + SPEAK_IN.get(S.language, "")
+    return doc.format(owner=S.owner_name, slug=S.owner_slug)
+
+
 for fn, name in ((call_owner, f"call_{S.owner_slug}"), (notify_owner, f"notify_{S.owner_slug}"),
                  (transfer_call, "transfer_call")):
-    mcp.add_tool(fn, name=name, description=fn.__doc__.format(owner=S.owner_name, slug=S.owner_slug))
+    mcp.add_tool(fn, name=name, description=describe(fn))
 
 
 def run() -> None:
