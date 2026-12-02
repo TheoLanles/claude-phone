@@ -77,6 +77,24 @@ def test_systemd_unit(tmp_path, monkeypatch):
     assert "Restart=always" in u and "After=network-online.target claude-phone-asterisk.service" in u
 
 
+def test_install_services_restarts_only_changed_units(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "UNITS", tmp_path)
+    monkeypatch.setattr(config, "LOGS", tmp_path / "logs")
+    for name in ("render_asterisk_config", "ensure_model", "_stop"):
+        monkeypatch.setattr(cli, name, lambda *a: None)
+    monkeypatch.setattr(cli, "_no_systemd", lambda: None)
+    calls = []
+    monkeypatch.setattr(cli, "_systemctl", lambda *a: calls.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
+    argv = {"asterisk": ["/a"], "whisper": ["/w", "-m", "small.bin"], "daemon": ["/d"]}
+    monkeypatch.setattr(cli, "SERVICES", {n: (lambda s, n=n: argv[n]) for n in argv})
+    cli.cmd_install_services(None)
+    assert not [c for c in calls if c[0] == "restart"]  # first install: `enable --now` starts them
+    calls.clear()
+    argv["whisper"] = ["/w", "-m", "base.bin"]
+    cli.cmd_install_services(None)
+    assert [c for c in calls if c[0] == "restart"] == [("restart", "claude-phone-whisper.service")]
+
+
 def test_lan_ip_detection_is_ipv4():
     ip = config.detect_lan_ip()
     assert ip is None or ip.count(".") == 3

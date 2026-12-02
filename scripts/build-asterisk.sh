@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Asterisk 22 from source into ~/.claude-phone/asterisk (Debian/Ubuntu; no root needed for this step).
 # Build deps come from scripts/install-debian.sh. The macOS-only fixes from docs/build-notes.md are gone;
-# what's left: bundled pjproject, the menuselect choices, `make -k install`, and regenerated XML docs.
+# what's left: bundled pjproject, the menuselect choices, a pinned ASTDATADIR for `make install`, and regenerated XML docs.
 set -euo pipefail
 
 VER=22.11.0
@@ -32,8 +32,9 @@ menuselect/menuselect \
   menuselect.makeopts
 
 make -j"$(nproc)"
-# pjproject's install step may try to write outside the prefix; harmless (statically linked).
-make -k install || true
+# The bundled pjproject exports prefix=/opt/pjproject, which leaks into ASTDATADIR (${prefix}/var/lib/asterisk)
+# inside its sub-make; pin it so a non-root install stays under $PREFIX.
+make install ASTDATADIR="$PREFIX/var/lib/asterisk"
 
 # Regenerate XML docs or Stasis init fails ("Cannot update type 'declined_message_types'").
 rm -f doc/core-en_US.xml

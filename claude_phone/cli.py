@@ -196,13 +196,20 @@ def cmd_install_services(a) -> None:
     s = config.load()
     render_asterisk_config()
     ensure_model()
+    changed = set()
     for n in SERVICES:
         _stop(n)  # anything started by hand
+        before = _unit_file(n).read_text() if _managed(n) else None
         write_unit(n, SERVICES[n](s))
+        if before is not None and before != _unit_file(n).read_text():
+            changed.add(n)
     _systemctl("daemon-reload")
     for n in SERVICES:
         r = _systemctl("enable", "--now", _unit(n))
-        print(f"{n}: {'installed' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+        if r.returncode == 0 and n in changed:  # `enable --now` leaves a running service on its old command line
+            r = _systemctl("restart", _unit(n))
+        state = "restarted" if n in changed else "installed"
+        print(f"{n}: {state if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
 
 
 def cmd_uninstall_services(a) -> None:

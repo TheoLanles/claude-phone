@@ -64,12 +64,25 @@ nano ~/.claude-phone/config.toml
 - `owner_name = "TonPrénom"` (les outils s'appelleront `call_tonprenom` / `notify_tonprenom`).
 - `ring_ext = "201"` (déjà la valeur par défaut, c'est Linphone).
 - `whisper_language = "fr"` si tu veux **parler en français** à Claude. Les messages de l'opérateur restent en anglais.
-- Avec seulement 2 cœurs, prends un modèle plus léger : `whisper_model = "ggml-small-q5_1.bin"`, et `whisper_threads = 2`.
+- `whisper_threads` = le nombre de cœurs de la CT.
+- **Choix du modèle whisper** : sur CPU, whisper encode toujours une fenêtre de 30 s, même pour une phrase courte,
+  donc le temps de transcription dépend surtout du modèle et du processeur. Il doit rester bien sous 10 s.
+  Mesure réelle sur un Ryzen 3 PRO 3200GE (4 cœurs, 35 W), pour une phrase de 3 s :
+
+  | Modèle | 2 threads | 4 threads |
+  |---|---|---|
+  | `ggml-base-q5_1.bin` (60 Mo) | 6,7 s | **3,5 s** |
+  | `ggml-small-q5_1.bin` (190 Mo) | 26 s | 15 s |
+
+  Sur un petit CPU, prends donc `whisper_model = "ggml-base-q5_1.bin"` : il transcrit correctement le français
+  parlé clairement. Le modèle par défaut (large-v3-turbo) n'est utilisable qu'avec un CPU de bureau récent.
+  Pour tester ton CPU après l'étape 5 :
+  `time curl -s -F file=@<un .wav> http://127.0.0.1:8910/inference`.
 
 ## 5. Démarrer les services
 
 ```bash
-.venv/bin/phone install-services   # télécharge le modèle whisper (~550 Mo) puis lance tout
+.venv/bin/phone install-services   # télécharge le modèle whisper choisi puis lance tout
 .venv/bin/phone status
 .venv/bin/phone secret sip         # mot de passe SIP pour Linphone : note-le
 ```
@@ -122,5 +135,6 @@ cd ~/mon-repo && claude
 - **L'appel se connecte, mais pas de son** : pare-feu (UDP 10000-10100), ou `lan_ip` incorrect. Fixe `lan_ip` dans la
   config, puis lance `phone config` et `phone restart asterisk`.
 - **Linphone ne s'enregistre pas** : vérifie qu'il est dans le même sous-réseau que `lan_cidr` (le /24 de la CT par défaut).
-- **Transcription lente** : prends un modèle plus petit (`ggml-small-q5_1.bin`, `ggml-base.bin`), puis `phone restart whisper`.
+- **Transcription lente** : prends un modèle plus petit (`ggml-base-q5_1.bin`, voir l'étape 4), puis
+  `phone install-services` (qui redémarre whisper si sa ligne de commande a changé).
 - **« I couldn't reach that tab »** : la session n'a pas été lancée dans tmux, ou le panneau a été fermé.
