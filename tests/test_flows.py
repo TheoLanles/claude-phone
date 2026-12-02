@@ -379,3 +379,32 @@ def test_calling_a_project_that_isnt_running(ctl):
     run(ctl.dial_session(call, 301))
     assert call.played == ["tts:" + tts.PHRASES["project_offline"].format(label="todo")]
     assert ("todo", "301") in daemon.directory([], ctl.s)
+
+
+
+def test_goodbyes():
+    yes = ["Au revoir.", "Merci, au revoir Claude !", "merci beaucoup bonne journée", "OK, à demain !",
+           "Lance les tests. Merci, à plus.", "C'est tout, merci.", "Salut.", "Bye bye"]
+    no = ["Reporte ça à demain.", "Salut Claude, tu peux lancer les tests ?", "Dis au revoir à la team de ma part ?",
+          "Ajoute une tâche : bonne journée de travail"]
+    assert [t for t in yes if not daemon.is_goodbye(t, "fr")] == []
+    assert [t for t in no if daemon.is_goodbye(t, "fr")] == []
+    assert daemon.is_goodbye("Thanks, bye!", "en") and not daemon.is_goodbye("Say goodbye to the old API", "en")
+    assert not daemon.is_goodbye("Salut Claude.", "fr", first_turn=True) and daemon.is_goodbye("Salut.", "fr")
+
+
+def test_dial_in_live_goodbye_hangs_up_after_the_answer(ctl, monkeypatch):
+    ctl.s.live_calls, ctl.s.goodbye_pause = True, 0
+    registry.register("s", "repo", "main", None, "/r", "tab")
+    ctl.heard = ["Lance les tests. Merci, au revoir !", "never heard"]
+    monkeypatch.setattr(hold, "render", lambda: "music")
+
+    def type_into(sess, text, source):
+        ctl.typed.append((sess.ext, text))
+        hooks.save_reply(sess.session_id, {"last_assistant_message": "Je les lance. Au revoir !"})
+        return "sent"
+    monkeypatch.setattr(inject, "type_into", type_into)
+    call = FakeCall()
+    run(ctl.dial_session(call, 301))
+    assert len(ctl.typed) == 1  # no second turn
+    assert call.played[-1] == "tts:Je les lance. Au revoir !"  # Claude has the last word: no beep, no goodbye prompt

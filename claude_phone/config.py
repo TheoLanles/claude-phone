@@ -75,6 +75,7 @@ class Settings:
     live_patience: int = 4  # silent turns in a row (live_silence seconds each) before hanging up
     ring_seconds: int = 25
     record_seconds: int = 60
+    goodbye_pause: float = 1.0  # after Claude's answer to a goodbye, before hanging up
     answer_settle: float = 0.7  # seconds of silence after the answer, or the phone cuts the first words
     codecs: str = "g722,ulaw,alaw"  # desk phones' codecs, in order; "opus" needs codec_opus (scripts/build-asterisk.sh)
     callerid_max: int = 17  # T31P shows 17 chars before scrolling (tested 2026-10-09)

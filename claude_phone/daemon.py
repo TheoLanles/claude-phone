@@ -63,6 +63,31 @@ def directory(sessions: list[registry.Session], s: config.Settings) -> list[tupl
     return [(name, str(ext)) for ext, name in sorted(rows)] + fixed_lines(s)
 
 
+# A goodbye ends the live call once Claude has answered it. It must close what was said, as its own clause
+# ("Merci, à demain !"), so "reporte ça à demain" isn't one.
+_BYE_START = r"(?:^|[,.!?;:]\s*|\bmerci(?: beaucoup| bien)?\s+|\bthanks?(?: you)?\s+|\bok(?:ay)?\s+)"
+_BYE_END = r"(?:\s+(?:claude|à toi|toi|mon ami))?[\s.!?…]*$"
+FAREWELL = {
+    "fr": re.compile(_BYE_START + r"(?:au revoir|bye(?: bye)?|ciao|tchao|salut|à plus(?: tard)?|à \+|"
+                     r"à tout(?: à l'heure| de suite)?|à bientôt|à demain|à la prochaine|"
+                     r"bonne (?:journée|soirée|nuit|fin de journée|semaine)|bisous?|"
+                     r"je (?:te )?raccroche|on raccroche|tu peux raccrocher|"
+                     r"c'est tout(?: pour (?:moi|aujourd'hui))?(?:,? merci)?)" + _BYE_END, re.I),
+    "en": re.compile(_BYE_START + r"(?:good ?bye|bye(?: bye)?|see you(?: later| soon| tomorrow)?|talk (?:to you )?later|"
+                     r"have a good (?:day|evening|night|one)|i'?m hanging up|you can hang up|that'?s all(?: for now)?)"
+                     + _BYE_END, re.I),
+}
+
+
+def is_goodbye(text: str, language: str, first_turn: bool = False) -> bool:
+    """first_turn: "Salut (Claude)." opening a call is a hello, not a goodbye."""
+    text = text.strip()
+    if first_turn and re.match(r"(?:salut|hello|hi|hey|coucou|bonjour)\b", text, re.I):
+        return False
+    rx = FAREWELL.get(language) or FAREWELL["en"]
+    return bool(rx.search(text))
+
+
 def project_at(ext: int) -> str | None:
     return next((p for p, e in registry.projects() if e == ext), None)
 
@@ -467,11 +492,17 @@ class Controller:
                 return first_sent
             spoken = tts.speakable(reply)
             lg.info("dial-in %s: reading reply %r", ext, spoken)
+            bye = is_goodbye(text, self.s.language, first_turn=first_sent == text)
             if spoken:
                 await self.speak(call, spoken, sess.repo)
-                await call.play(tts.beep())
-            else:
-                await call.play(tts.phrase("reply_empty"), tts.beep())
+            elif not bye:
+                await call.play(tts.phrase("reply_empty"))
+            if bye:
+                # The caller said goodbye: Claude has had its last word, so hang up after a beat.
+                lg.info("dial-in %s: goodbye, hanging up", ext)
+                await asyncio.sleep(self.s.goodbye_pause)
+                return first_sent
+            await call.play(tts.beep())
 
     async def speak(self, call: Call, text: str, repo: str | None) -> None:
         """Say text one sentence at a time, rendering the next while the current one plays: the caller hears the
