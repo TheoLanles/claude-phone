@@ -326,7 +326,7 @@ class Controller:
             async with self.line:
                 # Before answering, so the name rides in the 200 OK: many desk phones (Grandstream) ignore a
                 # name sent afterwards in a re-INVITE or UPDATE.
-                await self.show_name(call, line_name(exten, self.s), answered=False)
+                await self.show_name(call, line_name(exten, self.s), answered=False, number=exten)
                 await call.answer()
                 if exten == self.s.voicemail_ext:
                     await self.voicemail(call)
@@ -412,7 +412,7 @@ class Controller:
             await call.play(tts.phrase("project_offline", label=tts.spoken_label(known)) if known
                             else tts.phrase("no_session"))
             return
-        await self.show_name(call, caller_id(sess.label, self.s.callerid_max))  # also when the operator connects
+        await self.show_name(call, caller_id(sess.label, self.s.callerid_max), number=str(ext))  # also via the operator
         await self.hold(call, sess)
         greeting = await tts.render_async(tts.PHRASES["connected"].format(label=tts.spoken_label(sess.label)), sess.repo)
         await call.play(greeting, tts.beep())
@@ -486,14 +486,16 @@ class Controller:
             if not upcoming.done():
                 upcoming.cancel()
 
-    async def show_name(self, call: Call, name: str | None, answered: bool = True) -> None:
+    async def show_name(self, call: Call, name: str | None, answered: bool = True, number: str | None = None) -> None:
         """Put the line's name on the caller's screen. Before the answer it goes in the 200 OK's
         P-Asserted-Identity / Remote-Party-ID ("i": no separate update); after, as a re-INVITE or UPDATE."""
         if not name:
             return
         try:
-            var = "CONNECTEDLINE(name)" if answered else "CONNECTEDLINE(name,i)"
-            await self.ari.post(f"/channels/{call.id}/variable", variable=var, value=name)
+            opt = "" if answered else ",i"
+            if number:  # PJSIP sends no P-Asserted-Identity / Remote-Party-ID without a number
+                await self.ari.post(f"/channels/{call.id}/variable", variable="CONNECTEDLINE(num,i)", value=number)
+            await self.ari.post(f"/channels/{call.id}/variable", variable=f"CONNECTEDLINE(name{opt})", value=name)
         except Exception as e:
             lg.info("connected line name not set: %r", e)
 
