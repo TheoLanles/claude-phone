@@ -89,7 +89,7 @@ phone config show [mot]       # tous les réglages, * = changés dans config.tom
 phone config set live_patience 6
 phone config unset codecs     # retour au défaut
 phone config edit             # ouvrir config.toml, puis appliquer
-phone hold-music --file musique.wav   # musique d'attente (--reset : celle d'origine)
+phone hold-music --file musique.wav   # musique d'attente ; --volume -30 plus bas ; --reset : celle d'origine
 ```
 
 **Partages SMB** (dossiers d'une autre machine, pour Claude)

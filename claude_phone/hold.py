@@ -72,17 +72,34 @@ def generate(prompt: str = DEFAULT_PROMPT, seconds: int = 60) -> Path:
     return out
 
 
-def use_file(src: Path) -> Path:
-    """Make an audio file the hold music: converted to 16 kHz mono and levelled for a phone line."""
+HOLD_LUFS = -27  # well under speech (-16 LUFS): background, never louder than the voice
+
+
+def use_file(src: Path | None = None, lufs: float = HOLD_LUFS) -> Path:
+    """Make an audio file the hold music: converted to 16 kHz mono and levelled for a phone line.
+    The source is kept (sounds/hold-source.*), so `src=None` re-levels the current music at another loudness."""
+    import shutil
     import subprocess
-    if not src.is_file():
+    kept = next(iter(sorted(config.SOUNDS.glob("hold-source.*"))), None)
+    if src is None:
+        if not kept:
+            raise SystemExit("no hold music file yet: phone hold-music --file music.wav")
+        src = kept
+    elif not src.is_file():
         raise SystemExit(f"no such file: {src}")
+    else:
+        config.SOUNDS.mkdir(parents=True, exist_ok=True)
+        for old in config.SOUNDS.glob("hold-source.*"):
+            old.unlink()
+        src = Path(shutil.copyfile(src, config.SOUNDS / f"hold-source{src.suffix.lower()}"))
     out = config.SOUNDS / "hold-music.wav16"
-    out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp.wav")
-    # loudnorm keeps it from drowning the voice prompts it plays between, quieter than speech (-16 LUFS)
-    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-af", "loudnorm=I=-22:TP=-3",
-                    "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", "-f", "wav", str(tmp)],
+    # loudnorm sets the loudness, but its peaks overshoot once resampled to 16 kHz (it measured -0.2 dBFS,
+    # which clips in G722 and sounds saturated): a limiter after the resampling keeps them under -6 dBFS.
+    chain = (f"aformat=channel_layouts=mono,loudnorm=I={lufs}:TP=-6:LRA=7,aresample=16000,"
+             "alimiter=limit=0.5:level=disabled")
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-af", chain,
+                    "-ar", "16000", "-sample_fmt", "s16", "-f", "wav", str(tmp)],
                    check=True, capture_output=True)
     tmp.replace(out)
     return out

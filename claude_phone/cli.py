@@ -357,8 +357,9 @@ def cmd_hold_music(a) -> None:
     if a.reset:
         hold.reset()
         print("hold music: built-in tune")
-    elif a.file:
-        print(hold.use_file(Path(a.file).expanduser()))
+    elif a.file or a.volume is not None:
+        lufs = a.volume if a.volume is not None else hold.HOLD_LUFS
+        print(hold.use_file(Path(a.file).expanduser() if a.file else None, lufs), f"({lufs} LUFS)")
     else:
         print(hold.generate(a.prompt or hold.DEFAULT_PROMPT, a.seconds))
 
@@ -605,7 +606,7 @@ Réglages
   codec [g722|opus|ulaw|…]     codec imposé au téléphone (sans argument : l'actuel)
   whisper [modèle] [--beam N]  modèle de reconnaissance vocale (base-q8_0, small-q8_0, …)
   voice [claude|operator|whisper] [VOIX]   voix Piper
-  hold-music --file F | --reset   musique d'attente
+  hold-music --file F | --volume -30 | --reset   musique d'attente (volume en LUFS, défaut -27)
 
 Partages SMB (dossiers sur d'autres machines, pour Claude)
   smb add NOM //serveur/partage[/dossier] -u USER [-d DOMAINE]   (demande le mot de passe)
@@ -685,6 +686,7 @@ def main() -> None:
     sp.add_argument("--seconds", type=int, default=60)
     sp.add_argument("--file", help="any audio file ffmpeg reads (wav, mp3, ...)")
     sp.add_argument("--reset", action="store_true")
+    sp.add_argument("--volume", type=float, help="loudness in LUFS, default -27; -30 is quieter, -24 louder")
 
     sp = add("smb", cmd_smb, hidden,
              description="phone smb add NAME //server/share[/folder] -u USER  (asks for the password)")
