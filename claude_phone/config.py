@@ -74,6 +74,7 @@ class Settings:
     live_patience: int = 4  # silent turns in a row (live_silence seconds each) before hanging up
     ring_seconds: int = 25
     record_seconds: int = 60
+    codecs: str = "g722,ulaw,alaw"  # desk phones' codecs, in order; "opus" needs codec_opus (scripts/build-asterisk.sh)
     callerid_max: int = 17  # T31P shows 17 chars before scrolling (tested 2026-10-09)
     tts_provider: str = "piper"
     piper_voice: str = "en_GB-alan-medium"

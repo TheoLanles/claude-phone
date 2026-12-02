@@ -28,7 +28,7 @@ def render_asterisk_config() -> None:
     subs = {
         "ETC": str(config.ASTERISK_ETC), "PREFIX": str(config.ASTERISK_PREFIX), "HOME": str(config.HOME),
         "RUN": str(config.ASTERISK_RUN), "ARI_PORT": str(s.ari_port), "LAN_IP": s.lan_ip,
-        "LAN_CIDR": s.lan_cidr, "DESK_EXT": s.desk_ext, "SOFT_EXT": s.softphone_ext,
+        "LAN_CIDR": s.lan_cidr, "DESK_EXT": s.desk_ext, "CODECS": s.codecs, "SOFT_EXT": s.softphone_ext,
         "SIP_PASSWORD": keychain.get_or_create("sip"), "ARI_PASSWORD": keychain.get_or_create("ari"),
         "ECHO_NAME": tts.WORDS["name_echo"], "TONE_NAME": tts.WORDS["name_tone"],
     }

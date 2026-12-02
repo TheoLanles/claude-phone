@@ -28,7 +28,7 @@ make menuselect.makeopts
 menuselect/menuselect \
   --disable app_voicemail --disable app_voicemail_imap --disable app_voicemail_odbc \
   --enable res_mwi_external --enable res_mwi_external_ami --enable res_ari_mailboxes \
-  --disable BUILD_NATIVE \
+  --disable BUILD_NATIVE --enable codec_opus \
   menuselect.makeopts
 
 make -j"$(nproc)"

@@ -5,6 +5,7 @@ language = "en"         # "fr": prompts, operator, voices, whisper and Claude's 
 # lan_cidr = "192.168.1.0/24" # default: lan_ip's /24. Only phones in this range may register
 desk_ext = "200"        # SIP desk phone (Yealink T31P)
 softphone_ext = "201"   # Linphone (desktop or mobile)
+# codecs = "opus"       # force Opus (default "g722,ulaw,alaw"); the phone must offer it too
 ring_ext = "201"        # what call_<name> rings: "201" for Linphone, "200" for a desk phone
 voicemail_ext = "500"
 ring_seconds = 25       # keep ring + record + transcribe under Claude Code's 120 s auto-background
