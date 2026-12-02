@@ -64,6 +64,7 @@ class Settings:
     # Language you speak to Claude in: "en", "fr", ... or "auto". Follows `language` unless set.
     whisper_language: str = "en"
     whisper_threads: int = 4
+    whisper_beam: int = 5  # beam search: fewer misheard words for ~0.1 s per phrase on base; 0 = greedy
     # Trim silence and shrink whisper's encoder window for short phrases: ~3x faster on CPU.
     whisper_fast: bool = True
     # Dialling a session is a conversation: say something, pause live_silence seconds, hear Claude's reply on the

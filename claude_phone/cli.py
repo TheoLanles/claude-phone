@@ -117,7 +117,7 @@ SERVICES = {
     "asterisk": lambda s: asterisk_cmd("-f", "-n"),
     "whisper": lambda s: [whisper_server(), "-m", str(model_path()), "--host", "127.0.0.1",
                           "--port", str(s.whisper_port), "-t", str(s.whisper_threads), "--no-timestamps",
-                          "-l", s.whisper_language],
+                          "-l", s.whisper_language] + (["-bs", str(s.whisper_beam)] if s.whisper_beam > 1 else []),
     "daemon": lambda s: py_argv("daemon"),
 }
 

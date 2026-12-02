@@ -13,7 +13,7 @@ record_seconds = 60
 callerid_max = 18
 
 # Speech to text (whisper.cpp, local). On a CPU-only container, a smaller model answers faster:
-# whisper_model = "ggml-base-q5_1.bin"   # default ggml-large-v3-turbo-q5_0.bin (~550 MB, best accuracy); docs/INSTALL-LXC-fr.md has timings
+# whisper_model = "ggml-base-q8_0.bin"   # default ggml-large-v3-turbo-q5_0.bin (~550 MB, best accuracy); docs/INSTALL-LXC-fr.md has timings
 # whisper_language = "en"  # the language you speak; follows `language` unless set ("auto" detects it)
 whisper_threads = 4      # about the number of cores given to the container
 

@@ -74,7 +74,7 @@ nano ~/.claude-phone/config.toml
   | `ggml-base-q5_1.bin` (60 Mo) | 6,7 s | **3,5 s** |
   | `ggml-small-q5_1.bin` (190 Mo) | 26 s | 15 s |
 
-  Sur un petit CPU, prends donc `whisper_model = "ggml-base-q5_1.bin"` : il transcrit correctement le français
+  Sur un petit CPU, prends donc `whisper_model = "ggml-base-q8_0.bin"` (plus rapide que q5_1 sur CPU, et avec `whisper_beam = 5`, le défaut, il fait moins d'erreurs pour ~0,1 s ; mesuré sur Ryzen 3 PRO 3200GE, 4 cœurs : base-q8_0 + beam 1,7 s par phrase, small-q8_0 4,6 s, small-q5_1 6,9 s) : il transcrit correctement le français
   parlé clairement. Le modèle par défaut (large-v3-turbo) n'est utilisable qu'avec un CPU de bureau récent.
   Pour tester ton CPU après l'étape 5 :
   `time curl -s -F file=@<un .wav> http://127.0.0.1:8910/inference`.
