@@ -49,5 +49,7 @@ def test_mcp_tools_ask_for_french(toml, monkeypatch):
     monkeypatch.setattr(mcp_server, "S", config.load())
     d = mcp_server.describe(mcp_server.call_owner)
     assert "Theo speaks French" in d and "les détails sont sur ton écran" in d
+    n = mcp_server.describe(mcp_server.notify_owner)
+    assert '"[Au téléphone]" was said by Theo on the phone' in n and "notify_theo" in n
     monkeypatch.setattr(mcp_server, "S", config.load().__class__(owner_name="Sam"))
     assert "French" not in mcp_server.describe(mcp_server.call_owner)

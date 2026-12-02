@@ -387,9 +387,12 @@ class Controller:
                 await call.play(tts.phrase("nothing_heard"))
             return
         sess = registry.by_ext(ext) or sess  # may have been re-registered during the call
-        result = await asyncio.to_thread(inject.type_into, sess, f"{prefix} {text}" if prefix else text, source)
+        # The marker tells Claude (see notify_<owner>'s description) to answer out loud by ringing back.
+        typed = " ".join(x for x in (tts.WORDS["by_phone"], prefix, text) if x)
+        result = await asyncio.to_thread(inject.type_into, sess, typed, source)
         if call.up:
-            await call.play(tts.phrase("sent" if result == "sent" else "inject_failed"))
+            said = {"sent": "sent_reply", "notrunning": "not_running"}.get(result, "inject_failed")
+            await call.play(tts.phrase(said))
         return text if result == "sent" else None
 
     async def mid_task(self, ext: int) -> bool:

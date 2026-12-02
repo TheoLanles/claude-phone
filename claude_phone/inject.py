@@ -15,6 +15,8 @@ import time
 from . import log, registry
 
 _ID = re.compile(r"^(\d+)(%\d+)$")
+# What tmux reports as a pane's foreground command while Claude Code runs in it (native install, npm install).
+CLAUDE_COMMANDS = {"claude", "node"}
 
 
 def _tmux(*args: str, timeout: float = 10) -> str:
@@ -63,10 +65,19 @@ def read_screen(term_id: str) -> str:
     return _tmux("capture-pane", "-p", "-J", "-t", pane)
 
 
+def claude_running(term_id: str) -> bool:
+    """Is Claude Code the pane's foreground program? After it exits, the pane is a plain shell, which would run
+    whatever the phone typed."""
+    pane = _pane(term_id)
+    return bool(pane) and _tmux("display-message", "-p", "-t", pane, "#{pane_current_command}").strip() in CLAUDE_COMMANDS
+
+
 def _send(term_id: str, text: str) -> str:
     pane = _pane(term_id)
     if not pane or term_id not in live_iterm_ids():
         return "notfound"
+    if not claude_running(term_id):
+        return "notrunning"
     # Text then a separate Enter: Claude Code's input treats a pasted trailing newline as part of the text.
     _tmux("send-keys", "-t", pane, "-l", "--", text)
     time.sleep(0.3)
@@ -75,7 +86,7 @@ def _send(term_id: str, text: str) -> str:
 
 
 def type_into(session: registry.Session, text: str, source: str) -> str:
-    """Returns 'sent', 'notfound' or 'error:<msg>'."""
+    """Returns 'sent', 'notfound', 'notrunning' (the pane is back at a shell) or 'error:<msg>'."""
     lg = log.get("inject")
     # A single line: newlines inside would submit early.
     text = " ".join(text.split())

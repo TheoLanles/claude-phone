@@ -41,6 +41,10 @@ def test_tmux_round_trip(tmux_pane, monkeypatch):
     assert tid in inject.live_iterm_ids()
     s = Session(session_id="s", ext=301, repo="r", branch="main", worktree=None, cwd=None, iterm_id=tid,
                 status="idle", started_at=0, updated_at=0)
+    # The pane runs `cat`, not Claude Code: nothing is typed into a program that isn't Claude.
+    assert inject.type_into(s, "ls", "test") == "notrunning"
+    shown = real("-L", sock, "display-message", "-p", "-t", env["TMUX_PANE"], "#{pane_current_command}").strip()
+    monkeypatch.setattr(inject, "CLAUDE_COMMANDS", {shown})  # stand-in for "claude"
     assert inject.type_into(s, "hello\nfrom the  phone", "test") == "sent"
     for _ in range(30):
         if out.exists() and out.read_text():

@@ -11,6 +11,8 @@ whose tools are `call_sam` and `notify_sam`: replace `Sam` and `sam` with your n
   risky or irreversible. Never for things you can work out from the code, docs or sensible defaults.
 - `notify_sam` reads a short announcement and hangs up. Use it for news Sam would want now with no
   reply needed: a long job finished, something is ready, something broke.
+- A message that starts with `[By phone]` (or `[Au téléphone]`) was said by Sam on the phone: Sam has
+  hung up and waits to hear back. Reply with `notify_sam` too, once you have the answer or the task is done.
 - `transfer_call` puts Sam through by phone to another live session. Use it when you're asked something
   that belongs to another repo; give a one-sentence spoken `reason` and a `handover` note for the target.
 - Sam is listening, not reading. One sentence of about 20 words; phrase questions so they can be

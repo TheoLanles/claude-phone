@@ -8,7 +8,7 @@ import os
 import aiohttp
 from mcp.server.mcpserver import MCPServer
 
-from . import config
+from . import config, tts
 from .hooks import iterm_unique_id
 
 mcp = MCPServer("claude-phone")
@@ -67,6 +67,11 @@ async def notify_owner(message: str, screen: str | None = None, from_agent: str 
     Use for news {owner} would want to hear now without being asked anything: a long job finished,
     something is ready, or something broke. If nobody answers, nothing is left behind, so put
     anything that must not be missed on screen as well.
+
+    Also use it to answer {owner} out loud: a message typed into this session that starts with
+    "{marker}" was said by {owner} on the phone, who has hung up and is waiting to hear back. Answer it
+    with notify_{slug} as well as on screen: the spoken reply once you have it (for a task, when it is done
+    or if you get stuck), in the same short spoken style. If you need a decision first, use call_{slug}.
 
     Args:
         message: What {owner} needs to know, written to be spoken. One or two short sentences, about 25
@@ -129,7 +134,8 @@ SPEAK_IN = {
 
 def describe(fn) -> str:
     doc = fn.__doc__ + SPEAK_IN.get(S.language, "")
-    return doc.format(owner=S.owner_name, slug=S.owner_slug)
+    marker = (tts.WORDS.tables.get(S.language) or tts.WORDS.tables["en"])["by_phone"]
+    return doc.format(owner=S.owner_name, slug=S.owner_slug, marker=marker)
 
 
 for fn, name in ((call_owner, f"call_{S.owner_slug}"), (notify_owner, f"notify_{S.owner_slug}"),

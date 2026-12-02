@@ -224,6 +224,8 @@ PHRASES = ByLanguage({
         "nothing_heard": "I didn't catch anything, so nothing was sent.",
         "transcribe_failed": "Sorry, I couldn't transcribe that. Nothing was sent.",
         "inject_failed": "I couldn't reach that tab. Nothing was sent.",
+        "not_running": "Claude isn't running in that session any more. Nothing was sent.",
+        "sent_reply": "Sent. Claude will call you back with the answer.",
         "busy": "The line's busy.",
         "goodbye": "That's all. Bye!",
         "allhands_none": "There are no live sessions to talk to.",
@@ -246,6 +248,8 @@ PHRASES = ByLanguage({
         "nothing_heard": "Je n'ai rien entendu, donc rien n'a été envoyé.",
         "transcribe_failed": "Désolé, je n'ai pas réussi à transcrire. Rien n'a été envoyé.",
         "inject_failed": "Je n'arrive pas à joindre cette session. Rien n'a été envoyé.",
+        "not_running": "Claude n'est plus lancé dans cette session. Rien n'a été envoyé.",
+        "sent_reply": "Envoyé. Claude te rappelle avec la réponse.",
         "busy": "La ligne est occupée.",
         "goodbye": "C'est tout. Salut !",
         "allhands_none": "Il n'y a aucune session active à qui parler.",
@@ -257,9 +261,11 @@ PHRASES = ByLanguage({
 # Words the daemon builds sentences from.
 WORDS = ByLanguage({
     "en": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
-           "or": " or ", "extension": "extension", "transfer_to": "Putting you through to {label}."},
+           "or": " or ", "extension": "extension", "transfer_to": "Putting you through to {label}.",
+           "by_phone": "[By phone]"},
     "fr": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
-           "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}."},
+           "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}.",
+           "by_phone": "[Au téléphone]"},
 })
 
 

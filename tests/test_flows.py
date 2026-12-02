@@ -88,8 +88,18 @@ def test_dial_in_types_what_was_said(ctl):
     ctl.heard = ["What colour should the button be?"]
     call = FakeCall()
     assert run(ctl.dial_session(call, 301)) == "What colour should the button be?"
-    assert ctl.typed == [(301, "What colour should the button be?")]
-    assert "tts:Sent." in call.played
+    # Marked as said on the phone, so Claude rings back with the answer (notify_<owner>'s description).
+    assert ctl.typed == [(301, "[By phone] What colour should the button be?")]
+    assert "tts:Sent. Claude will call you back with the answer." in call.played
+
+
+def test_dial_in_when_claude_has_exited(ctl, monkeypatch):
+    registry.register("s", "repo", "main", None, "/r", "tab")
+    ctl.heard = ["Hello?"]
+    monkeypatch.setattr(inject, "type_into", lambda *a: "notrunning")
+    call = FakeCall()
+    assert run(ctl.dial_session(call, 301)) is None
+    assert "tts:Claude isn't running in that session any more. Nothing was sent." in call.played
 
 
 def test_dial_in_silence_sends_nothing(ctl):
@@ -110,7 +120,7 @@ def test_transfer_prefix_reaches_target(ctl):
     registry.register("t", "site-be-v2", "main", None, "/r", "tab")
     ctl.heard = ["Testing."]
     run(ctl.dial_session(FakeCall(), 301, prefix="[Phone transfer from app-fe-v2] Sam says:"))
-    assert ctl.typed == [(301, "[Phone transfer from app-fe-v2] Sam says: Testing.")]
+    assert ctl.typed == [(301, "[By phone] [Phone transfer from app-fe-v2] Sam says: Testing.")]
 
 
 def test_voicemail_answer_skip_delete(ctl):
