@@ -97,3 +97,12 @@ def test_short_clips_get_a_small_audio_context(tmp_path):
         w.writeframes((quiet + loud + quiet).tobytes())
     audio, seconds, voiced = stt.trimmed(f)
     assert 1.4 < seconds < 1.8 and 0.9 < voiced < 1.1 and audio[:4] == b"RIFF"
+
+
+
+def test_accented_owner_name(toml):
+    toml('owner_name = "Théo"\nlanguage = "fr"\n')
+    s = config.load()
+    assert s.owner_slug == "theo"  # tools stay call_theo / notify_theo
+    assert tts.pronounce("Salut Theo, c'est fait. THEO ?", "fr_FR-upmc-medium") == "Salut Théo, c'est fait. Théo ?"
+    assert tts.pronounce("Theodore", "fr_FR-upmc-medium") == "Theodore"

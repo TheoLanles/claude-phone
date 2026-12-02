@@ -27,6 +27,12 @@ LOG_FILE = LOGS / "phone.log"
 CONFIG_FILE = HOME / "config.toml"
 
 
+def plain(text: str) -> str:
+    """Without accents: 'Théo' -> 'Theo'."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
 @dataclass
 class Settings:
     # Who the phone is for. Spoken and typed as this name; the MCP tools become call_<name> and notify_<name>.
@@ -103,8 +109,8 @@ class Settings:
 
     @property
     def owner_slug(self) -> str:
-        """'Sam Lee' -> 'sam_lee', 'the user' -> 'user': the suffix of the MCP tool names."""
-        name = re.sub(r"^the\s+", "", self.owner_name.strip().lower())
+        """'Sam Lee' -> 'sam_lee', 'Théo' -> 'theo', 'the user' -> 'user': the suffix of the MCP tool names."""
+        name = re.sub(r"^the\s+", "", plain(self.owner_name).strip().lower())
         return re.sub(r"[^a-z0-9]+", "_", name).strip("_") or "user"
 
     @property

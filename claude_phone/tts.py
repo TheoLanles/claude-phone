@@ -48,7 +48,7 @@ def ensure_piper_voice(voice: str) -> Path:
 
 # Spellings espeak (Piper's phonemizer) reads wrong, per voice language. Bump PRONUNCIATION when changing them:
 # it is part of the speech cache key, so phrases rendered with the old spelling are re-rendered.
-PRONUNCIATION = 2
+PRONUNCIATION = 3
 FIXES = {
     # "Vas-y", "Allez-y", "Allons-y": espeak reads the y as the letter, "i grec" (heard as "vazi grec").
     "fr": [(re.compile(r"-y\b", re.I), "-zi")],
@@ -58,6 +58,11 @@ FIXES = {
 def pronounce(text: str, model: str) -> str:
     for pattern, repl in FIXES.get(model[:2], []):
         text = pattern.sub(repl, text)
+    # The owner's name as config.toml spells it, accents included: Claude may write "Theo" for "Théo", and
+    # espeak reads an unaccented "Theo" as English ("thee-oh").
+    name = config.load().owner_name
+    if config.plain(name) != name:
+        text = re.sub(rf"\b{re.escape(config.plain(name))}\b", name, text, flags=re.I)
     return text
 
 
