@@ -127,6 +127,29 @@ cd ~/mon-repo && claude
 - Le **0** est l'opérateur, le **9** envoie un message à toutes les sessions, le **500** est la messagerie vocale.
 - Tu peux fermer SSH : tmux et les services continuent de tourner. Reviens avec `tmux attach`.
 
+## Dossiers distants (SMB / partage Windows)
+
+La CT non privilégiée ne peut pas monter de partage SMB ; claude-phone parle SMB lui-même. Enregistre le
+partage une fois (le mot de passe est demandé, gardé dans `~/.claude-phone/secrets.json`, jamais montré à Claude) :
+
+```bash
+phone smb add site //192.168.1.10/Projets/site -u theo          # compte local du PC
+phone smb add docs //nas/Documents -u theo -d MAISON            # compte de domaine
+phone smb list                                                  # partages enregistrés
+phone smb test site                                             # vérifier la connexion
+phone smb rm site
+```
+
+Ensuite, dis simplement à Claude « travaille sur le partage site ». Il a les outils `smb_shares`, `smb_list`,
+`smb_read`, `smb_write`, `smb_pull` et `smb_push` : il copie le dossier dans `~/.claude-phone/smb/<nom>/`,
+travaille dessus, puis renvoie les fichiers modifiés. Un fichier changé sur le PC entre-temps est signalé
+comme conflit et n'est pas écrasé ; une suppression n'est propagée que si on la demande. Les dossiers
+`node_modules`, `.venv` et caches ne sont pas copiés. Redémarre Claude (dans tmux) après la mise à jour pour
+qu'il voie ces outils.
+
+Côté Windows : partage le dossier (Propriétés → Partage), avec un compte qui a un mot de passe, et autorise
+« Partage de fichiers et d'imprimantes » dans le pare-feu pour le réseau privé.
+
 ## Dépannage
 
 - **`install-services` dit que systemd --user est injoignable** : vérifie que *Nesting* est activé sur la CT, que tu

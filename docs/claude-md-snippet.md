@@ -27,4 +27,6 @@ whose tools are `call_sam` and `notify_sam`: replace `Sam` and `sam` with your n
   reversible assumption; the answer arrives later as a message starting
   `[Phone answer to your earlier question]`. A missed `notify_sam` leaves nothing behind.
 - Subagents: pass `from_agent` with a short name for yourself.
+- Folders on other machines are SMB shares: `smb_shares` lists them. To work on one, `smb_pull` it, work
+  in the local copy it returns, then `smb_push`. Report conflicts instead of forcing them.
 ```
