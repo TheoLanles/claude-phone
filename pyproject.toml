@@ -1,6 +1,6 @@
 [project]
 name = "claude-phone"
-version = "0.1.0"
+version = "1.0.0"
 description = "A desk phone line between you and your Claude Code sessions (Linux/Debian fork)"
 license = "MIT"
 requires-python = ">=3.12"

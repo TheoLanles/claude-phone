@@ -1,179 +1,100 @@
-# claude-phone
+# claude-phone (Linux)
 
-A desk phone becomes the line between you and your Claude Code sessions.
+Un vrai téléphone de bureau SIP devient la ligne entre toi et tes sessions Claude Code.
+Claude t'appelle quand il a besoin d'une décision, et tu l'appelles pour lui parler de vive voix.
 
-**Came from Instagram?** [Watch it in action](https://www.instagram.com/reel/DeY8JPmszXs/), then follow the setup below to build your own.
+Fork Linux (Debian 13, conteneur LXC Proxmox) de [risingpower/claude-phone](https://github.com/risingpower/claude-phone),
+entièrement en français et 100 % local : Asterisk, whisper.cpp, Piper et un petit daemon Python.
+Ta voix ne quitte jamais la machine.
 
-> **Linux fork (Debian 13 / Proxmox LXC).** This fork of [risingpower/claude-phone](https://github.com/risingpower/claude-phone)
-> runs on Linux: Claude Code sessions live in **tmux** panes instead of iTerm2 tabs, speech comes from **Piper**
-> instead of macOS `say`, secrets sit in `~/.claude-phone/secrets.json`, and services run under **systemd --user**.
-> Meeting alerts (macOS Calendar) are not available. Setup guide (French):
-> [docs/INSTALL-LXC-fr.md](docs/INSTALL-LXC-fr.md). The Mac setup steps below are the original's, kept for reference.
+## Fonctionnalités
 
-- **Claude rings you:** a session calls the `call_<name>` MCP tool (`call_sam` for `owner_name = "Sam"`). The phone rings with `repo/branch` as caller ID; the spoken answer comes back as the tool result.
-- **Claude announces:** `notify_<name>` rings, reads a short announcement and hangs up.
-- **Transfers:** `transfer_call` puts you through to another session when you ask the wrong one.
-- **You ring Claude:** every live session has an extension (301-399). Dial it, speak, hang up; the words are typed into that session's iTerm2 tab and submitted.
-- **Voicemail:** unanswered questions light the message LED. Press Message, answer each one; answers are typed into the asking sessions.
+- **Claude t'appelle** : l'outil MCP `call_<nom>` fait sonner le poste et affiche `repo/branche`. Il pose sa question, et ta réponse lui revient en texte.
+- **Claude te prévient** : `notify_<nom>` sonne, lit une courte annonce et raccroche.
+- **Tu appelles Claude** : chaque session a son poste (301-399), fixe par projet. Tu parles, et c'est tapé dans sa fenêtre tmux.
+- **Conversation en direct** : Claude répond à voix haute, phrase par phrase, avec une musique d'attente pendant qu'il travaille, puis te rend la parole.
+- **Secrétaire (0)** : dis le projet voulu et elle te passe la bonne session. `transfer_call` permet aussi à une session de te transférer vers une autre.
+- **Messagerie (500)** : les questions sans réponse allument le voyant. Tu y réponds plus tard.
+- **Noms à l'écran** : le nom de la ligne s'affiche pendant l'appel, et l'annuaire XML liste les projets (Grandstream et Yealink).
+- **Partages SMB** : Claude peut travailler sur un dossier d'une autre machine (`phone smb add`, outils `smb_*`).
+- **Mots anglais dans le français** : whisper reconnaît « web app », « commit », « pull request »… Tu peux ajouter tes propres corrections.
 
-Everything runs locally on one Mac: Asterisk (the phone exchange), whisper.cpp (speech to text), macOS `say`
-or ElevenLabs (text to speech) and a small Python daemon. Your voice never leaves the Mac; the only things sent out
-are text to ElevenLabs, if you choose it, and missed-call pushes, if you set them up. Why each piece is built the way it is: [docs/build-notes.md](docs/build-notes.md).
+## Plan de numérotation
 
-## What you need
-
-- An Apple Silicon Mac with [iTerm2](https://iterm2.com) and [Homebrew](https://brew.sh); Claude Code runs in iTerm2 tabs.
-- A SIP desk phone on the same network as the Mac, plugged into the router with a network cable.
-  Built and tested on a **Yealink T31P**; [docs/t31p-setup.md](docs/t31p-setup.md) walks through it.
-  The T31P is powered over the network cable (PoE), and second-hand ones often come without a power supply:
-  without a PoE switch or injector, buy the Yealink 5 V power adapter as well.
-  Other SIP phones should work but are untested; per-repo ringtones and the live session list are Yealink features.
-- No desk phone yet? [Linphone](https://linphone.org) (free, Mac or mobile) works for trying everything out.
-- Python 3.12+, Xcode command line tools (to build Asterisk), and about 1 GB of disk for the speech model.
-- No accounts or subscriptions. ElevenLabs (nicer voices) and ntfy (missed-call pushes) are optional.
-
-## Dial plan
-
-| Ext | What |
+| Poste | Rôle |
 |---|---|
-| 301-399 | live Claude Code sessions (`phone list`). Mid-task, you get hold music until its turn ends; # leaves your message now |
-| 200 | T31P |
-| 201 | Linphone (testing) |
-| 0 | operator: say who you want ("the backend on the AGS branch") and it puts you through. Or ask for the lights: "lights off", "red", "fifty percent", "focus", "party mode" (Govee lights with LAN Control on in the Govee app; also `phone lights <words>`). The lights also pulse while Claude rings and party when the safe is cracked, then go back as they were; in meetings they stay on normal white, since they're in shot |
-| 9 | all-hands: your message is typed into every live session |
-| 7233 | Crack the Safe (S-A-F-E): find the 4-digit code in 8 tries; type 4 digits then #, the board shows after each guess while a guard heckles; Exit closes it to type the next one. Needs `screen_push` |
-| 500 | voicemail (T31P Message key) |
-| 600 | echo test |
-| 601 | 1 kHz tone |
+| 301-399 | sessions Claude Code (`phone list`), un numéro fixe par projet |
+| 0 | Secrétaire : « passe-moi le backend » |
+| 9 | toutes les sessions : ton message est envoyé à chacune |
+| 500 | messagerie |
+| 7233 | jeu du coffre-fort (S-A-F-E) |
+| 600 / 601 | test d'écho / tonalité 1 kHz |
+| 200 / 201 | poste de bureau / Linphone |
 
-On any recording: `#` ends it, hanging up also ends it. In voicemail: `#` during a question skips it, `7` deletes it.
+Pendant un enregistrement, `#` termine le message. Raccrocher le termine aussi.
 
-## Setup
+## Installation
 
-0. **Tools:** `xcode-select --install`, then `brew install openssl@3 whisper-cpp`.
-1. **Asterisk** (about 10 minutes): `scripts/build-asterisk.sh` builds 22.11 into `~/.claude-phone/asterisk`.
-   The first start after a build takes about 45 s while macOS scans the new libraries.
-2. **Speech model:** the first start (step 6) downloads `ggml-large-v3-turbo-q5_0.bin` (~550 MB) on first run.
-3. **Python:** `python3 -m venv .venv && .venv/bin/pip install -e .`
-4. **Config:** `cp config.example.toml ~/.claude-phone/config.toml` and set `owner_name`. Set `ring_ext = "201"` to test on Linphone.
-5. **Secrets** are in the login keychain (service `claude-phone`): `phone secret sip` prints the SIP password for the phones; `ari` is internal. ElevenLabs: `ELEVENLABS_API_KEY` or keychain account `elevenlabs`.
-6. **Start:** `.venv/bin/phone install-services` (runs everything now and at every login), then `.venv/bin/phone status`.
-7. **Desk phone:** [docs/t31p-setup.md](docs/t31p-setup.md). Dial **600** and you should hear yourself (echo test).
-8. **Claude Code wiring** (global; see below).
-9. **CLAUDE.md:** add [docs/claude-md-snippet.md](docs/claude-md-snippet.md) to `~/.claude/CLAUDE.md`.
-10. **Try it:** open a new Claude Code session in iTerm2 and ask it to ring you. Then dial its extension
-    (`phone list`) and speak: the first time, macOS asks to let the daemon control iTerm2. Allow it.
+Guide pas à pas : **[docs/INSTALL-LXC-fr.md](docs/INSTALL-LXC-fr.md)**. En résumé :
 
-### Claude Code wiring
-
-From the repo folder:
-
-```sh
-claude mcp add --scope user claude-phone -- "$PWD/.venv/bin/phone" mcp
+```bash
+scripts/build-asterisk.sh                   # Asterisk 22 (+ codec Opus) dans ~/.claude-phone/asterisk
+python3 -m venv .venv && .venv/bin/pip install -e .
+cp config.example.toml ~/.claude-phone/config.toml   # owner_name, language = "fr", lan_ip, ring_ext
+.venv/bin/phone install-services            # asterisk, whisper, daemon sous systemd --user
+.venv/bin/phone status
 ```
 
-plus four hooks in `~/.claude/settings.json` (replace `/path/to/claude-phone`):
+Il faut ensuite brancher Claude Code : le serveur MCP (`claude mcp add --scope user claude-phone -- "$PWD/.venv/bin/phone" mcp`),
+les quatre hooks (SessionStart, SessionEnd, UserPromptSubmit, Stop) et
+[docs/claude-md-snippet.md](docs/claude-md-snippet.md) dans `~/.claude/CLAUDE.md`. Les sessions Claude tournent dans **tmux**.
 
-```json
-"hooks": {
-  "SessionStart": [{"hooks": [{"type": "command", "command": "/path/to/claude-phone/.venv/bin/phone hook session-start"}]}],
-  "SessionEnd": [{"hooks": [{"type": "command", "command": "/path/to/claude-phone/.venv/bin/phone hook session-end"}]}],
-  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/path/to/claude-phone/.venv/bin/phone hook prompt"}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "/path/to/claude-phone/.venv/bin/phone hook stop"}]}]
-}
-```
+Le matériel testé est le Grandstream (poste 200) et Linphone. La configuration d'un Yealink T31P est dans [docs/t31p-setup.md](docs/t31p-setup.md).
 
-Then start Claude Code sessions in iTerm2 tabs; each one gets an extension (`phone list`).
+## Réglages utiles (`~/.claude-phone/config.toml`)
 
-### Voices
-
-Out of the box every call uses the Mac's built-in **Daniel** voice (British English, macOS `say`): free, offline,
-no account. It's the voice in the original demo video. Set `say_voice` in config.toml to change it; `say -v '?'` lists the voices, and better
-"Enhanced" and "Premium" ones download in System Settings → Accessibility → Spoken Content → System Voice.
-
-The other demo clips use **Jessica** from the ElevenLabs voice library. To use her, or any ElevenLabs voice:
-
-```toml
-tts_provider = "elevenlabs"
-elevenlabs_voice_id = "r1KmysJdVYZjJCm4mL3b"   # Jessica
-operator_provider = "elevenlabs"               # the operator on 0
-operator_voice = "r1KmysJdVYZjJCm4mL3b"
-```
-
-and put your API key in the keychain (`security add-generic-password -s claude-phone -a elevenlabs -w`) or
-`ELEVENLABS_API_KEY`. Speech is cached, so repeated phrases cost nothing. If ElevenLabs fails or there's no key,
-that call falls back to the Mac voice rather than going silent. Each repo can have its own voice (`repo_voices`
-in [config.example.toml](config.example.toml)).
-
-### Meetings and the screen (optional)
-
-With `screen_push = true`, every call and announcement also leaves a short summary on the phone's screen
-(sessions write it in the tools' `screen` field). With `meeting_alerts = true`, two minutes before each meeting
-in the Mac's Calendar app (any synced account: Google, iCloud, Exchange) the phone answers itself on the
-speaker and whispers "Pssst, you have a meeting", without ringing, then shows the time, title, who it's with
-and when it ends. From then until the meeting ends, Claude's calls are held: questions go to voicemail,
-announcements go to the screen only, and nothing is pushed to your mobile.
-
-- **Phone:** the screen needs the T31P to trust the Mac ([docs/t31p-setup.md](docs/t31p-setup.md) step 11).
-- **Mac:** the first time, allow calendar access and local network access for Python when macOS asks
-  (System Settings → Privacy & Security → Calendars / Local Network).
-- **DND key:** the Mac switches the phone's DND on at each alert and off when the meeting ends. Switch it off
-  yourself to end the hold early; switch it on any time to hold Claude's calls (step 12 of the phone guide).
-- `phone meetings` lists your calendars and the meetings it will use; `meeting_calendars = ["Work"]` limits it.
-- `phone meeting-test` plays a made-up alert so you can hear and see it. Calls are not held.
-- The whisper is the Mac's Whisper voice by default. Jessica whispering (ElevenLabs v3):
-  `whisper_provider = "elevenlabs_v3"`, `whisper_voice = "r1KmysJdVYZjJCm4mL3b"`,
-  `whisper_text = "[whispers] Pssst... you have a meeting."`
-
-### Missed-call pushes (ntfy)
-
-Install the free ntfy app, run `phone push` in a terminal and subscribe to the topic it prints (treat it as a password), then `phone push test`. A `call_<name>` that goes to voicemail, or a `notify_<name>` that isn't heard, then pushes to the app. Pushes pass through the public ntfy.sh server; set `push_text = false` in config.toml to send only who called.
-
-## Running
-
-Everything runs as launchd user agents (`com.claude-phone.{asterisk,whisper,daemon}`, KeepAlive, start at login):
-`phone install-services` / `phone uninstall-services`. Without them, `phone up` runs the same processes by hand.
-
-```sh
-phone restart daemon   # after config changes (asterisk: also regenerates its config)
-phone up            # asterisk, whisper-server, daemon (each also: phone up daemon)
-phone status        # processes, daemon health, registered phones
-phone list          # live sessions and extensions
-phone vm            # pending voicemail questions
-phone down
-tail -f ~/.claude-phone/logs/phone.log   # calls, transcripts, every injection
-```
-
-`phone` is `.venv/bin/phone`.
-
-## Files
-
-| Path | What |
+| Clé | Effet |
 |---|---|
-| `~/.claude-phone/registry.db` | sessions, voicemails, injection log (SQLite) |
-| `~/.claude-phone/logs/phone.log` | the log to tail |
-| `~/.claude-phone/logs/{asterisk,whisper,daemon}.out` | process output |
-| `~/.claude-phone/logs/asterisk/messages.log` | Asterisk log |
-| `~/.claude-phone/etc/asterisk/` | generated Asterisk config (from `asterisk/*.tmpl`, `phone config`) |
-| `~/.claude-phone/sounds/` | TTS cache |
+| `language = "fr"` | invites, voix et transcription en français |
+| `whisper_model`, `whisper_beam` | précision et vitesse de la transcription (`ggml-base-q8_0.bin` + beam 5 : ~1,7 s par phrase sur 4 cœurs) |
+| `whisper_words`, `[corrections]` | mots à faire connaître à whisper, et corrections « entendu = voulu » |
+| `piper_voice`, `operator_voice` | voix de Claude et de la Secrétaire (Piper, `modèle:locuteur`) |
+| `live_calls`, `live_silence`, `live_patience` | conversation en direct |
+| `codecs` | `g722,ulaw,alaw` par défaut, ou `opus` |
+| `answer_settle` | pause après le décroché, pour ne pas couper le début |
+
+## Commandes
+
+```bash
+phone status | list | vm             # état, sessions, messagerie
+phone restart daemon                 # après un changement de config
+phone config                         # régénère la config Asterisk
+phone hold-music --file musique.wav  # musique d'attente (--reset pour revenir à celle d'origine)
+phone smb add code //192.168.1.27/Data/Code -u theo   # demande le mot de passe
+tail -f ~/.claude-phone/logs/phone.log
+```
 
 ## Tests
 
-`.venv/bin/pip install -e '.[dev]'` then `.venv/bin/pytest`. They run against a throwaway home and a fake call: no Asterisk, audio, whisper or iTerm needed.
+```bash
+.venv/bin/pip install -e '.[dev]' && .venv/bin/pytest
+```
 
-## Troubleshooting
+Les tests utilisent un dossier temporaire et un faux appel. Ils n'ont besoin ni d'Asterisk, ni d'audio, ni de whisper.
 
-- **Call connects, no audio:** every endpoint needs `media_address`, `bind_rtp_to_media_address=yes` and `rtp_ipv6=no` (`asterisk/pjsip.conf.tmpl`). If the Mac's IP changes, update `lan_ip` and run `phone config && phone restart asterisk`.
-- **Phone won't register:** `phone status` shows contacts. Check the password (`phone secret sip`) and that the phone is on `lan_cidr`. Asterisk log: `~/.claude-phone/logs/asterisk/messages.log`.
-- **Asterisk console:** `~/.claude-phone/asterisk/sbin/asterisk -C ~/.claude-phone/etc/asterisk/asterisk.conf -r`
-- **`call_<name>` always goes to voicemail:** `phone status` → `desk_online`. Asterisk qualifies the phone every 10 s, so a phone that was just plugged in can take that long to count as online.
-- **Text not typed:** the tab must be in `phone list`. iTerm2 needs Automation permission for whatever runs the daemon (System Settings → Privacy & Security → Automation).
-- **Wrong words for repo names:** whisper is prompted with live repo and branch names; check `phone list` spelling.
+## Dépannage
 
-## Credits
+- **Pas de son :** vérifie `lan_ip`, puis lance `phone config && phone restart asterisk`.
+- **Le poste ne s'enregistre pas :** `phone status` liste les contacts, et `phone secret sip` affiche le mot de passe SIP.
+- **Texte non tapé :** la session doit apparaître dans `phone list`, et le panneau tmux doit exécuter `claude`.
+- **Nom absent de l'écran :** il faut `send_pai` / `send_rpid` sur le poste, déjà présents dans `asterisk/pjsip.conf.tmpl`.
 
-Built by [@risingpower](https://www.instagram.com/risingpower/) with Claude Code.
+Les choix techniques sont expliqués dans [docs/build-notes.md](docs/build-notes.md).
 
-## License
+## Crédits
 
-MIT. See [LICENSE](LICENSE).
+Projet original de [@risingpower](https://www.instagram.com/risingpower/), construit avec Claude Code. Le portage Linux et la version française sont aussi faits avec Claude Code.
+
+## Licence
+
+MIT. Voir [LICENSE](LICENSE).
