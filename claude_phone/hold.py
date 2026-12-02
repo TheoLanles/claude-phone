@@ -72,6 +72,26 @@ def generate(prompt: str = DEFAULT_PROMPT, seconds: int = 60) -> Path:
     return out
 
 
+def use_file(src: Path) -> Path:
+    """Make an audio file the hold music: converted to 16 kHz mono and levelled for a phone line."""
+    import subprocess
+    if not src.is_file():
+        raise SystemExit(f"no such file: {src}")
+    out = config.SOUNDS / "hold-music.wav16"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp.wav")
+    # loudnorm keeps it from drowning the voice prompts it plays between, quieter than speech (-16 LUFS)
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-af", "loudnorm=I=-22:TP=-3",
+                    "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", "-f", "wav", str(tmp)],
+                   check=True, capture_output=True)
+    tmp.replace(out)
+    return out
+
+
+def reset() -> None:
+    (config.SOUNDS / "hold-music.wav16").unlink(missing_ok=True)
+
+
 def render() -> str:
     """Asterisk media URI for the hold music: the generated track, else Greensleeves (synthesised on first use)."""
     if (config.SOUNDS / "hold-music.wav16").exists():

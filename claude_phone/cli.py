@@ -320,7 +320,13 @@ def cmd_secret(a) -> None:
 
 def cmd_hold_music(a) -> None:
     from . import hold
-    print(hold.generate(a.prompt or hold.DEFAULT_PROMPT, a.seconds))
+    if a.reset:
+        hold.reset()
+        print("hold music: built-in tune")
+    elif a.file:
+        print(hold.use_file(Path(a.file).expanduser()))
+    else:
+        print(hold.generate(a.prompt or hold.DEFAULT_PROMPT, a.seconds))
 
 
 def cmd_push(a) -> None:
@@ -399,9 +405,12 @@ def main() -> None:
     sp = sub.add_parser("secret", help="print (creating if needed) a secret: sip | ari")
     sp.add_argument("name", choices=["sip", "ari"])
     sp.set_defaults(fn=cmd_secret)
-    sp = sub.add_parser("hold-music", help="generate new hold music with ElevenLabs Music")
+    sp = sub.add_parser("hold-music", help="use an audio file as hold music (--file), go back to the built-in "
+                                           "tune (--reset), or generate one with ElevenLabs Music")
     sp.add_argument("prompt", nargs="?")
     sp.add_argument("--seconds", type=int, default=60)
+    sp.add_argument("--file", help="any audio file ffmpeg reads (wav, mp3, ...)")
+    sp.add_argument("--reset", action="store_true")
     sp.set_defaults(fn=cmd_hold_music)
     sp = sub.add_parser("push", help="set up (or test) missed-call pushes to the ntfy app")
     sp.add_argument("action", nargs="?", choices=["setup", "test"], default="setup")
