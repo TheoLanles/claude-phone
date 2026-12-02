@@ -133,3 +133,10 @@ def test_piper_speaker_suffix(monkeypatch, tmp_path):
     assert loaded == ["fr_FR-upmc-medium"] * 3 and calls == [1, 0, None]
     with pytest.raises(ValueError, match="jessica, pierre"):
         tts.PROVIDERS["piper"].render("salut", "fr_FR-upmc-medium:bob", tmp_path / "x.wav")
+
+
+
+def test_french_y_is_not_read_as_the_letter():
+    assert tts.pronounce("Vas-y, essaie. Allez-Y ! Il y a un souci.", "fr_FR-upmc-medium") == \
+        "Vas-zi, essaie. Allez-zi ! Il y a un souci."
+    assert tts.pronounce("Vas-y", "en_GB-alan-medium") == "Vas-y"

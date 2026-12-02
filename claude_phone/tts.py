@@ -46,6 +46,21 @@ def ensure_piper_voice(voice: str) -> Path:
     return model
 
 
+# Spellings espeak (Piper's phonemizer) reads wrong, per voice language. Bump PRONUNCIATION when changing them:
+# it is part of the speech cache key, so phrases rendered with the old spelling are re-rendered.
+PRONUNCIATION = 2
+FIXES = {
+    # "Vas-y", "Allez-y", "Allons-y": espeak reads the y as the letter, "i grec" (heard as "vazi grec").
+    "fr": [(re.compile(r"-y\b", re.I), "-zi")],
+}
+
+
+def pronounce(text: str, model: str) -> str:
+    for pattern, repl in FIXES.get(model[:2], []):
+        text = pattern.sub(repl, text)
+    return text
+
+
 PIPER_NAME = re.compile(r"^[a-z]{2,3}_[A-Z]{2}-[\w]+-(x_low|low|medium|high)$")
 _voices: dict = {}
 _voices_lock = threading.Lock()
@@ -69,6 +84,7 @@ class Piper(Provider):
             voice = config.load().piper_voice
         # "model:speaker" picks one voice of a multi-speaker model, by name or number: fr_FR-upmc-medium:pierre
         model, _, speaker = voice.partition(":")
+        text = pronounce(text, model)
         v = _piper(model)
         syn = None
         if speaker:
@@ -142,7 +158,8 @@ def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | N
     if not voice:  # name the default voice in the cache key, so changing it in config isn't masked by old speech
         s = config.load()
         voice = s.piper_voice if provider in LOCAL else s.elevenlabs_voice_id
-    key = hashlib.sha256(json.dumps([provider, voice, text]).encode()).hexdigest()[:20]
+    parts = [provider, voice, text] + ([PRONUNCIATION] if provider in LOCAL else [])
+    key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
     base = config.SOUNDS / "tts" / key
     out = base.with_suffix(".wav16")
     if out.exists():
