@@ -226,6 +226,8 @@ PHRASES = ByLanguage({
         "inject_failed": "I couldn't reach that tab. Nothing was sent.",
         "not_running": "Claude isn't running in that session any more. Nothing was sent.",
         "sent_reply": "Sent. Claude will call you back with the answer.",
+        "reply_timeout": "Claude is still working. The answer will be on screen.",
+        "reply_empty": "Claude has finished, with nothing to say out loud.",
         "busy": "The line's busy.",
         "goodbye": "That's all. Bye!",
         "allhands_none": "There are no live sessions to talk to.",
@@ -250,6 +252,8 @@ PHRASES = ByLanguage({
         "inject_failed": "Je n'arrive pas à joindre cette session. Rien n'a été envoyé.",
         "not_running": "Claude n'est plus lancé dans cette session. Rien n'a été envoyé.",
         "sent_reply": "Envoyé. Claude te rappelle avec la réponse.",
+        "reply_timeout": "Claude travaille encore. La réponse sera à l'écran.",
+        "reply_empty": "Claude a terminé, sans rien à dire à voix haute.",
         "busy": "La ligne est occupée.",
         "goodbye": "C'est tout. Salut !",
         "allhands_none": "Il n'y a aucune session active à qui parler.",
@@ -262,11 +266,28 @@ PHRASES = ByLanguage({
 WORDS = ByLanguage({
     "en": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
            "or": " or ", "extension": "extension", "transfer_to": "Putting you through to {label}.",
-           "by_phone": "[By phone]"},
+           "by_phone": "[By phone]", "live": "[On the phone, live]",
+           "code_on_screen": "the code is on screen", "more_on_screen": "The rest is on screen."},
     "fr": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
            "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}.",
-           "by_phone": "[Au téléphone]"},
+           "by_phone": "[Au téléphone]", "live": "[Au téléphone, en direct]",
+           "code_on_screen": "le code est à l'écran", "more_on_screen": "La suite est à l'écran."},
 })
+
+
+def speakable(text: str, limit: int = 450) -> str:
+    """Claude's on-screen reply made fit to read out: no code blocks, links or markdown, cut at a sentence."""
+    text = re.sub(r"```.*?(```|$)", f" ({WORDS['code_on_screen']}) ", text, flags=re.S)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # [label](link) -> label
+    text = re.sub(r"https?://[^\s)]+", "", text)
+    text = re.sub(r"[`*_#>|]+", " ", text)
+    text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.M)
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return (cut[:end + 1] if end > limit // 3 else cut.rsplit(" ", 1)[0] + "…") + " " + WORDS["more_on_screen"]
 
 
 def plural(n: int, word: str) -> str:

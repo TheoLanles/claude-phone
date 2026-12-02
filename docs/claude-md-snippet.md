@@ -13,6 +13,9 @@ whose tools are `call_sam` and `notify_sam`: replace `Sam` and `sam` with your n
   reply needed: a long job finished, something is ready, something broke.
 - A message that starts with `[By phone]` (or `[Au téléphone]`) was said by Sam on the phone: Sam has
   hung up and waits to hear back. Reply with `notify_sam` too, once you have the answer or the task is done.
+- A message that starts with `[On the phone, live]` (or `[Au téléphone, en direct]`) means Sam is still on
+  the line: your final message is read aloud as soon as your turn ends. Keep it to one to three short spoken
+  sentences (no markdown or code), and don't use the phone tools for it. For a long task, say you'll ring back.
 - `transfer_call` puts Sam through by phone to another live session. Use it when you're asked something
   that belongs to another repo; give a one-sentence spoken `reason` and a `handover` note for the target.
 - Sam is listening, not reading. One sentence of about 20 words; phrase questions so they can be

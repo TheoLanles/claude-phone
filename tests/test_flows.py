@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from claude_phone import daemon, inject, push, registry, tts
+from claude_phone import daemon, hold, hooks, inject, push, registry, tts
 
 
 class FakeCall:
@@ -17,6 +17,10 @@ class FakeCall:
 
     async def play(self, *media, interrupt="", until=None):
         self.played.extend(media)
+        if until is not None:  # hold music: plays until the awaited thing happens
+            await until
+            return "until"
+        await asyncio.sleep(0)
         return self.digits.pop(0) if interrupt and self.digits else None
 
     async def record(self, name, max_seconds, terminate_on="#", max_silence=None):
@@ -37,6 +41,8 @@ def ctl(monkeypatch):
     """A Controller with speech, transcription, typing and the message light stubbed out."""
     c = daemon.Controller.__new__(daemon.Controller)
     c.s = daemon.config.load()
+    c.s.live_calls = False  # the live conversation has its own tests below
+    c.s.live_wait = 5
     c.line = asyncio.Lock()
     c.meeting, c.window, c.released, c.phone_dnd, c.dnd_ours = None, set(), set(), False, False
 
@@ -271,3 +277,65 @@ def test_dnd_key_off_ends_a_meeting_hold_and_on_holds_calls(ctl, monkeypatch):
     assert ctl.hold_reason() == "do not disturb"
     ctl.set_phone_dnd(False)
     assert ctl.hold_reason() is None
+
+
+def test_dial_in_live_reads_claudes_reply_and_listens_again(ctl, monkeypatch):
+    ctl.s.live_calls = True
+    registry.register("s", "site-be-v2", "main", None, "/r", "tab")
+    ctl.heard = ["What time is it?", "And tomorrow?", ""]
+    replies = iter(["It's **noon**.", "```py\nprint(1)\n```\nSame time, see [docs](https://x.y)."])
+    monkeypatch.setattr(hold, "render", lambda: "music")
+
+    def type_into(sess, text, source):  # Claude answers as soon as it's typed in; the Stop hook saves it
+        ctl.typed.append((sess.ext, text))
+        hooks.save_reply(sess.session_id, {"last_assistant_message": next(replies)})
+        return "sent"
+    monkeypatch.setattr(inject, "type_into", type_into)
+    call = FakeCall()
+    assert run(ctl.dial_session(call, 301)) == "What time is it?"
+    assert ctl.typed == [(301, "[On the phone, live] What time is it?"), (301, "[On the phone, live] And tomorrow?")]
+    assert "tts:It's noon ." in call.played
+    assert "tts:(the code is on screen) Same time, see docs." in call.played
+    assert call.played[-1] == "tts:" + tts.PHRASES["goodbye"]
+
+
+def test_dial_in_live_gives_up_waiting(ctl, monkeypatch):
+    ctl.s.live_calls, ctl.s.live_wait = True, 1
+    registry.register("s", "repo", "main", None, "/r", "tab")
+    ctl.heard = ["Refactor everything."]
+    monkeypatch.setattr(hold, "render", lambda: "music")
+    call = FakeCall()
+    run(ctl.dial_session(call, 301))
+    assert call.played[-1] == "tts:" + tts.PHRASES["reply_timeout"]
+
+
+def test_dial_in_live_caller_hung_up_gets_a_ring_back(ctl):
+    ctl.s.live_calls = True
+    registry.register("s", "repo", "main", None, "/r", "tab")
+    ctl.heard = ["Ship it."]
+
+    class HungUp(FakeCall):
+        async def record(self, *a, **k):
+            self.up = False
+            return "hangup", None
+    run(ctl.dial_session(HungUp(), 301))
+    assert ctl.typed == [(301, "[By phone] Ship it.")]
+
+
+def test_last_reply_from_transcript(tmp_path):
+    tr = tmp_path / "t.jsonl"
+    tr.write_text("\n".join([
+        '{"type": "user", "message": {"content": "hi"}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text", "text": "Early."}]}}',
+        '{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash"}]}}',
+        '{"type": "assistant", "message": {"content": [{"type": "text", "text": "Final answer."}]}}',
+        '{"type": "system"}',
+    ]))
+    assert hooks.last_reply({"transcript_path": str(tr)}) == "Final answer."
+    assert hooks.last_reply({"last_assistant_message": " Direct. ", "transcript_path": str(tr)}) == "Direct."
+
+
+def test_speakable_cuts_long_replies():
+    long = "First point is fine. " * 40
+    out = tts.speakable(long, limit=100)
+    assert out.endswith(tts.WORDS["more_on_screen"]) and len(out) < 150

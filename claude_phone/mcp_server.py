@@ -73,6 +73,12 @@ async def notify_owner(message: str, screen: str | None = None, from_agent: str 
     with notify_{slug} as well as on screen: the spoken reply once you have it (for a task, when it is done
     or if you get stuck), in the same short spoken style. If you need a decision first, use call_{slug}.
 
+    A message that starts with "{live}" was said by {owner} on the phone and {owner} is still on the line:
+    your final message of this turn is read aloud to them as soon as the turn ends, and they can answer
+    straight back. Do not call notify_{slug} or call_{slug} for it. Keep that final message short and
+    spoken: one to three sentences, no markdown, lists, code, paths or URLs. Be quick: for a long task,
+    say what you will do and that you'll ring back, then do it and use notify_{slug} when done.
+
     Args:
         message: What {owner} needs to know, written to be spoken. One or two short sentences, about 25
             words or fewer. Never read out code, paths, URLs or PR numbers.
@@ -134,8 +140,8 @@ SPEAK_IN = {
 
 def describe(fn) -> str:
     doc = fn.__doc__ + SPEAK_IN.get(S.language, "")
-    marker = (tts.WORDS.tables.get(S.language) or tts.WORDS.tables["en"])["by_phone"]
-    return doc.format(owner=S.owner_name, slug=S.owner_slug, marker=marker)
+    words = tts.WORDS.tables.get(S.language) or tts.WORDS.tables["en"]
+    return doc.format(owner=S.owner_name, slug=S.owner_slug, marker=words["by_phone"], live=words["live"])
 
 
 for fn, name in ((call_owner, f"call_{S.owner_slug}"), (notify_owner, f"notify_{S.owner_slug}"),

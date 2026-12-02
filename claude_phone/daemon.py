@@ -14,7 +14,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from . import config, diary, hold, housekeeping, inject, keychain, lights, log, push, registry, safe, screen, stt, tts
+from . import config, diary, hold, hooks, housekeeping, inject, keychain, lights, log, push, registry, safe, screen, stt, tts
 from .ari import ARI, Call, Hangup
 
 lg = log.get("daemon")
@@ -373,27 +373,74 @@ class Controller:
         await self.hold(call, sess)
         greeting = await tts.render_async(tts.PHRASES["connected"].format(label=tts.spoken_label(sess.label)), sess.repo)
         await call.play(greeting, tts.beep())
-        name = f"in-{ext}-{int(time.time())}"
-        ended, d = await call.record(name, self.s.record_seconds)
-        lg.info("dial-in %s recording ended: %s %s", ext, ended, d or "")
-        text = await self.transcribe(name)
-        if text is None:
-            if call.up:
-                await call.play(tts.phrase("transcribe_failed"))
-            return
-        if not text:
-            lg.info("dial-in %s: nothing said, nothing sent", ext)
-            if call.up:
-                await call.play(tts.phrase("nothing_heard"))
-            return
-        sess = registry.by_ext(ext) or sess  # may have been re-registered during the call
-        # The marker tells Claude (see notify_<owner>'s description) to answer out loud by ringing back.
-        typed = " ".join(x for x in (tts.WORDS["by_phone"], prefix, text) if x)
-        result = await asyncio.to_thread(inject.type_into, sess, typed, source)
-        if call.up:
-            said = {"sent": "sent_reply", "notrunning": "not_running"}.get(result, "inject_failed")
-            await call.play(tts.phrase(said))
-        return text if result == "sent" else None
+        live = self.s.live_calls
+        first_sent: str | None = None
+        while True:
+            name = f"in-{ext}-{time.time_ns()}"
+            # Live: a pause ends what you say, so the exchange keeps moving.
+            ended, d = await call.record(name, self.s.record_seconds,
+                                         max_silence=self.s.live_silence if live else None)
+            lg.info("dial-in %s recording ended: %s %s", ext, ended, d or "")
+            text = await self.transcribe(name)
+            if text is None:
+                if call.up:
+                    await call.play(tts.phrase("transcribe_failed"))
+                return first_sent
+            if not text:
+                lg.info("dial-in %s: nothing said, nothing sent", ext)
+                if call.up:
+                    await call.play(tts.phrase("goodbye" if first_sent else "nothing_heard"))
+                return first_sent
+            sess = registry.by_ext(ext) or sess  # may have been re-registered during the call
+            on_line = live and call.up
+            # The marker tells Claude how its answer reaches the owner (see notify_<owner>'s description):
+            # read out on this call, or by ringing back once the caller has hung up.
+            marker = tts.WORDS["live" if on_line else "by_phone"]
+            typed = " ".join(x for x in (marker, "" if first_sent else prefix, text) if x)
+            since = time.time()
+            result = await asyncio.to_thread(inject.type_into, sess, typed, source)
+            if result == "sent":
+                first_sent = first_sent or text
+            if result != "sent" or not on_line:
+                if call.up:
+                    said = {"sent": "sent_reply", "notrunning": "not_running"}.get(result, "inject_failed")
+                    await call.play(tts.phrase(said))
+                return first_sent
+            reply = await self.await_reply(call, sess, since)
+            if reply is None:
+                lg.info("dial-in %s: no reply within %ss, left on screen", ext, self.s.live_wait)
+                await call.play(tts.phrase("reply_timeout"))
+                return first_sent
+            spoken = tts.speakable(reply)
+            lg.info("dial-in %s: reading reply %r", ext, spoken)
+            media = await tts.render_async(spoken, sess.repo) if spoken else tts.phrase("reply_empty")
+            await call.play(media, tts.beep())
+
+    async def await_reply(self, call: Call, sess: registry.Session, since: float) -> str | None:
+        """Hold music until the session's Stop hook saves a reply newer than `since`; None after live_wait."""
+        path = hooks.reply_path(sess.session_id)
+        ready = asyncio.get_running_loop().create_future()
+
+        async def watch() -> None:
+            deadline = time.monotonic() + self.s.live_wait
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.4)
+                try:
+                    if path.stat().st_mtime >= since:
+                        ready.set_result(path.read_text(encoding="utf-8"))
+                        return
+                except FileNotFoundError:
+                    pass
+            ready.set_result(None)
+
+        watcher = asyncio.create_task(watch())
+        try:
+            music = await asyncio.to_thread(hold.render)
+            while not ready.done():
+                await call.play(music, until=ready)
+        finally:
+            watcher.cancel()
+        return ready.result()
 
     async def mid_task(self, ext: int) -> bool:
         """The hooks say it's working and Claude Code's spinner is on screen. The hooks alone can stick on

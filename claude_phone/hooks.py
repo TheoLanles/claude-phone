@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import log, registry
+from . import config, log, registry
 
 
 def _git(cwd: str, *args: str) -> str | None:
@@ -39,6 +39,45 @@ def iterm_unique_id() -> str | None:
     return current_id()
 
 
+def reply_path(session_id: str) -> Path:
+    """Claude's final message of its latest turn, for a caller waiting on the line."""
+    return config.HOME / "replies" / f"{session_id}.txt"
+
+
+def last_reply(payload: dict) -> str:
+    """The text of Claude's last message: from the Stop payload when it carries it, else the transcript."""
+    text = payload.get("last_assistant_message")
+    if isinstance(text, str) and text.strip():
+        return text.strip()
+    path = payload.get("transcript_path")
+    if not path or not Path(path).exists():
+        return ""
+    for line in reversed(Path(path).read_text(encoding="utf-8", errors="replace").splitlines()):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("type") != "assistant":
+            continue
+        content = (entry.get("message") or {}).get("content")
+        if isinstance(content, list):
+            parts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
+        else:
+            parts = [content] if isinstance(content, str) else []
+        text = "\n".join(x for x in parts if x).strip()
+        if text:
+            return text
+    return ""
+
+
+def save_reply(session_id: str, payload: dict) -> None:
+    out = reply_path(session_id)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(last_reply(payload), encoding="utf-8")
+    tmp.replace(out)  # the daemon watches the mtime: write it whole
+
+
 def run(event: str) -> int:
     lg = log.get("hook")
     try:
@@ -66,6 +105,7 @@ def run(event: str) -> int:
             registry.set_status(sid, "working")
         elif event == "stop":
             registry.set_status(sid, "idle")
+            save_reply(sid, payload)
     except Exception as e:  # never block Claude Code
         lg.warning("hook %s failed: %r", event, e)
     return 0

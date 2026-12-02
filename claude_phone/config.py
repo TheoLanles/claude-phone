@@ -58,6 +58,11 @@ class Settings:
     # Language you speak to Claude in: "en", "fr", ... or "auto". Follows `language` unless set.
     whisper_language: str = "en"
     whisper_threads: int = 4
+    # Dialling a session is a conversation: say something, pause live_silence seconds, hear Claude's reply on the
+    # line, answer again. False: what you say is typed in and Claude rings back with notify_<owner>.
+    live_calls: bool = True
+    live_silence: int = 2
+    live_wait: int = 300  # seconds on the line waiting for Claude's reply before leaving it on screen
     ring_seconds: int = 25
     record_seconds: int = 60
     callerid_max: int = 17  # T31P shows 17 chars before scrolling (tested 2026-10-09)
