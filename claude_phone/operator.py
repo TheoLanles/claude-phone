@@ -32,7 +32,9 @@ FILLER = {"the", "a", "an", "on", "in", "to", "for", "of", "please", "branch", "
           "moi", "m", "passe", "passez", "passer", "mets", "mettre", "parler", "parle", "joindre", "veux",
           "voudrais", "je", "j", "est", "c", "ce", "cette", "cet", "branche", "dépôt", "projet", "s", "il",
           "plait", "plaît", "vous", "te", "tu", "bonjour", "salut", "euh", "ben", "alors", "et", "ou", "qui",
-          "poste", "numéro"}
+          "poste", "numéro",
+          # "Claude" (and how whisper mishears it) names no session: every session is Claude
+          "claude", "clude", "cloud", "claud"}
 DIGITS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
           "six": "6", "seven": "7", "eight": "8", "nine": "9",
     "zéro": "0", "zero": "0", "un": "1", "deux": "2", "trois": "3", "quatre": "4", "cinq": "5",
@@ -102,7 +104,8 @@ def match(text: str, sessions: list[Session]) -> tuple[Session | None, list[Sess
     letters = re.sub(r"\b([a-z])\s+(?=[a-z]\b)", r"\1", text.lower())
     scored = sorted(((max(score(text, s), score(letters, s)), s) for s in sessions), key=lambda x: -x[0])
     if not scored or scored[0][0] < 0.75:
-        return None, []
+        # With a single live session there is nobody else to mean: "put me through to Claude".
+        return (sessions[0], sessions) if len(sessions) == 1 and _tokens(text) else (None, [])
     top = scored[0][0]
     tied = [s for sc, s in scored if sc >= top - 0.25]
     return (tied[0], tied) if len(tied) == 1 else (None, tied)

@@ -12,7 +12,10 @@ import aiohttp
 from . import config, log, registry
 
 # Phrases whisper produces from near-silence.
-_NOISE = re.compile(r"^\s*(\[[^\]]*\]|\([^)]*\)|thank you\.?|thanks for watching!?|you|\.+)?\s*$", re.I)
+_NOISE = re.compile(r"^\s*(\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|thank you\.?|thanks for watching!?|you|\.+"
+                    r"|sous-titr\w* .*|merci d'avoir regardé.*|merci\.?)?\s*$", re.I)
+# Subtitle credits whisper hallucinates from training data, dropped wherever they appear.
+_CREDITS = re.compile(r"\*?\s*sous-titr\w*[^.*]*(amara\.org|communauté)[^.*]*\.?\s*\*?", re.I)
 
 
 # T31P handset speech can peak at RMS ~550; line silence sits well under 100.
@@ -34,12 +37,18 @@ def speech_seconds(path: Path, threshold: int = 200) -> float:
 
 
 def vocabulary(extra: str = "") -> str:
-    """Prompt whisper with live repo and branch names (and any extra words expected) so it spells them right."""
+    """Prompt whisper with live repo and branch names (and any extra words expected) so it spells them right.
+    The prompt also sets the language whisper leans to: in French it is a French sentence, without the English
+    `extra` words (the lights vocabulary), which made whisper hear French as English-ish nonsense."""
+    s = config.load()
     words: set[str] = set()
-    for s in registry.all_sessions():
-        for part in (s.repo, s.branch, s.worktree):
+    for sess in registry.all_sessions():
+        for part in (sess.repo, sess.branch, sess.worktree):
             if part:
                 words.add(part.replace("-", " ").replace("/", " "))
+    if s.language == "fr":
+        intro = f"Salut Claude, c'est {s.owner}. Passe-moi Claude, s'il te plaît."
+        return intro + (" Sessions : " + ", ".join(sorted(words)) + "." if words else "")
     listed = [*sorted(words), *([extra] if extra else [])]
     return ("Claude Code. " + ", ".join(listed) + ".") if listed else "Claude Code."
 
@@ -61,7 +70,7 @@ async def transcribe(path: Path, extra: str = "") -> str:
         async with http.post(f"{s.whisper_url}/inference", data=form, timeout=aiohttp.ClientTimeout(total=30)) as r:
             r.raise_for_status()
             text = (await r.json())["text"]
-    text = " ".join(text.split())
+    text = " ".join(_CREDITS.sub(" ", text).split())
     if _NOISE.match(text):
         lg.info("discarded noise transcript %r", text)
         return ""

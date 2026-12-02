@@ -52,6 +52,14 @@ def test_back_alone_is_not_the_backend():
     assert match("the back end", LIVE)[0].ext == 303
 
 
+def test_single_session_is_whoever_you_ask_for():
+    only = [sess(301, "home", None)]
+    assert match("Passe-moi Claude.", only)[0].ext == 301
+    assert match("Clude.", only)[0].ext == 301
+    assert match("", only)[0] is None
+    assert match("Passe-moi Claude.", LIVE)[0] is None  # several sessions: still has to say which
+
+
 def test_french_requests():
     assert spoken_extension("le poste trois zéro un s'il te plaît") == 301
     assert match("Passe-moi le serveur.", LIVE)[0].ext == 303

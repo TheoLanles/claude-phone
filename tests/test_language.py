@@ -53,3 +53,17 @@ def test_mcp_tools_ask_for_french(toml, monkeypatch):
     assert '"[Au téléphone]" was said by Theo on the phone' in n and "notify_theo" in n
     monkeypatch.setattr(mcp_server, "S", config.load().__class__(owner_name="Sam"))
     assert "French" not in mcp_server.describe(mcp_server.call_owner)
+
+
+def test_whisper_prompt_is_french_without_english_words(toml):
+    from claude_phone import registry, stt
+    toml('owner_name = "Theo"\nlanguage = "fr"\n')
+    registry.register("s", "todo-app", "main", None, "/r", "tab")
+    prompt = stt.vocabulary("lights on, lights off, red")
+    assert prompt.startswith("Salut Claude, c'est Theo.") and "todo app" in prompt and "lights" not in prompt
+
+
+def test_subtitle_credits_are_dropped():
+    from claude_phone import stt
+    assert stt._CREDITS.sub(" ", "Ça va, Claude ? *Sous-titres par la communauté d'Amara.org*").strip() == "Ça va, Claude ?"
+    assert stt._NOISE.match("Sous-titres réalisés par la communauté d'Amara.org")
