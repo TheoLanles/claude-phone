@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import config, keychain, registry, tts
+from . import config, conftool, keychain, registry, tts
 
 RUN = config.HOME / "run"
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}"
@@ -419,38 +419,275 @@ def cmd_say(a) -> None:
     print(tts.render(a.text))
 
 
+# --- settings from the command line (config.toml keeps its comments) ---
+
+CODECS = {"g722": "g722,ulaw,alaw", "opus": "opus", "ulaw": "ulaw", "alaw": "alaw", "g711": "ulaw,alaw"}
+
+
+def apply_changes(keys: set[str]) -> None:
+    """Make changed settings take effect: Asterisk config, the whisper service, then the daemon."""
+    s = config.load()
+    if keys & conftool.ASTERISK_KEYS:
+        render_asterisk_config()
+        if _asterisk_up():
+            asterisk_rx("module reload res_pjsip.so")
+            asterisk_rx("dialplan reload")
+            print("asterisk: config reloaded")
+    if keys & conftool.WHISPER_KEYS:
+        ensure_model()
+        if _managed("whisper"):
+            write_unit("whisper", SERVICES["whisper"](s))
+            _systemctl("daemon-reload")
+            r = _systemctl("restart", _unit("whisper"))
+            print(f"whisper: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+    if _managed("daemon"):
+        r = _systemctl("restart", _unit("daemon"))
+        print(f"daemon: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+
+
+def _asterisk_up() -> bool:
+    return bool(_pid("asterisk") or (_managed("asterisk") and _agent_pid("asterisk")))
+
+
+def _set(pairs: dict, apply: bool = True) -> None:
+    for k, v in pairs.items():
+        conftool.set_key(k, v)
+        print(f"{k} = {conftool.toml_value(v)}")
+    if apply:
+        apply_changes(set(pairs))
+
+
+def cmd_config(a) -> None:
+    if a.action in (None, "apply"):
+        render_asterisk_config()
+        if a.action == "apply":
+            apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS)
+        return
+    if a.action == "show":
+        s, mine = config.load(), conftool.explicit()
+        for k in sorted(conftool.types()):
+            if a.key and a.key not in k:
+                continue
+            mark = "*" if k in mine else " "
+            print(f"{mark} {k:22} {conftool.shown(k, getattr(s, k))}")
+        print(f"\n* = set in {config.CONFIG_FILE}; the rest are defaults")
+    elif a.action == "get":
+        if not a.key:
+            raise SystemExit("phone config get KEY")
+        conftool.parse(a.key, "0" if conftool.types().get(a.key) in (int, float) else "x")  # unknown key -> error
+        print(conftool.shown(a.key, getattr(config.load(), a.key)))
+    elif a.action == "set":
+        if not a.key or a.value is None:
+            raise SystemExit("phone config set KEY VALUE   (lists: a,b,c)")
+        _set({a.key: conftool.parse(a.key, a.value)}, apply=not a.no_apply)
+    elif a.action == "unset":
+        if not a.key:
+            raise SystemExit("phone config unset KEY")
+        print(f"{a.key}: back to its default" if conftool.unset_key(a.key) else f"{a.key} wasn't set")
+        if not a.no_apply:
+            apply_changes({a.key})
+    elif a.action == "edit":
+        editor = os.environ.get("EDITOR") or shutil.which("nano") or "vi"
+        subprocess.call([editor, str(config.CONFIG_FILE)])
+        apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS)
+    elif a.action == "path":
+        print(config.CONFIG_FILE)
+
+
+def cmd_codec(a) -> None:
+    if not a.codec:
+        s = config.load()
+        print(f"codecs = {s.codecs}")
+        print("choices: " + ", ".join(CODECS) + "  (or a list: g722,opus)")
+        return
+    want = CODECS.get(a.codec.lower(), a.codec.lower().replace(" ", ""))
+    if "opus" in want.split(",") and _asterisk_up() and "codec_opus" not in asterisk_rx("module show like codec_opus"):
+        raise SystemExit("codec_opus isn't loaded in Asterisk (scripts/build-asterisk.sh installs it)")
+    _set({"codecs": want})
+    print("set the phone to offer it too (Grandstream: Account > Audio Settings > Preferred Vocoder)")
+
+
+def cmd_whisper(a) -> None:
+    s = config.load()
+    pairs = {}
+    if a.model:
+        name = a.model if a.model.endswith(".bin") else f"ggml-{a.model.removeprefix('ggml-')}.bin"
+        pairs["whisper_model"] = name
+    if a.beam is not None:
+        pairs["whisper_beam"] = a.beam
+    if a.threads is not None:
+        pairs["whisper_threads"] = a.threads
+    if not pairs:
+        have = sorted(p.name for p in config.MODELS.glob("ggml-*.bin"))
+        print(f"model   {s.whisper_model}\nbeam    {s.whisper_beam}\nthreads {s.whisper_threads}\n"
+              f"language {s.whisper_language}\ndownloaded: {', '.join(have) or 'none'}\n"
+              "e.g. phone whisper base-q8_0 | small-q8_0 | large-v3-turbo-q5_0   (downloads when needed)")
+        return
+    _set(pairs)
+
+
+def cmd_voice(a) -> None:
+    keys = {"claude": "piper_voice", "operator": "operator_voice", "secretaire": "operator_voice",
+            "whisper": "whisper_voice"}
+    s = config.load()
+    if not a.who:
+        for who, k in (("claude", "piper_voice"), ("operator", "operator_voice"), ("whisper", "whisper_voice")):
+            print(f"{who:9} {getattr(s, k)}")
+        print("e.g. phone voice claude fr_FR-upmc-medium:pierre   (voices: huggingface.co/rhasspy/piper-voices)")
+        return
+    if a.who not in keys:
+        raise SystemExit("who: claude, operator or whisper")
+    if not a.voice:
+        print(getattr(s, keys[a.who]))
+        return
+    _set({keys[a.who]: a.voice})
+    print(tts.render("Voilà ma nouvelle voix." if s.language == "fr" else "This is my new voice."))
+
+
+def cmd_logs(a) -> None:
+    logs = config.HOME / "logs"
+    files = {"daemon": logs / "phone.log", "asterisk": logs / "asterisk" / "messages.log",
+             "whisper": logs / "whisper.out"}
+    if a.service == "whisper" and _managed("whisper"):
+        os.execvp("journalctl", ["journalctl", "--user", "-u", _unit("whisper"), "-n", str(a.lines)]
+                  + (["-f"] if a.follow else ["--no-pager"]))
+    os.execvp("tail", ["tail", "-n", str(a.lines)] + (["-F"] if a.follow else []) + [str(files[a.service])])
+
+
+def cmd_attach(a) -> None:
+    if not shutil.which("tmux"):
+        raise SystemExit("tmux isn't installed")
+    names = subprocess.run(["tmux", "ls", "-F", "#{session_name}"], capture_output=True, text=True).stdout.split()
+    if not names:
+        raise SystemExit("no tmux session: start one with  tmux new -s claude  then run claude in it")
+    target = a.name or ("claude" if "claude" in names else names[0])
+    os.execvp("tmux", ["tmux", "attach", "-t", target])
+
+
+def cmd_link(a) -> None:
+    """Put `phone` on the PATH of every shell (a link in /usr/local/bin, or ~/.local/bin without sudo)."""
+    exe = Path(sys.argv[0]).resolve()
+    if not exe.name.startswith("phone"):
+        exe = Path(sys.executable).parent / "phone"
+    for d in (Path("/usr/local/bin"), Path.home() / ".local" / "bin"):
+        link = d / "phone"
+        try:
+            if d == Path("/usr/local/bin") and not os.access(d, os.W_OK):
+                r = subprocess.run(["sudo", "-n", "ln", "-sf", str(exe), str(link)], capture_output=True, text=True)
+                if r.returncode:
+                    continue
+            else:
+                d.mkdir(parents=True, exist_ok=True)
+                link.unlink(missing_ok=True)
+                link.symlink_to(exe)
+            print(f"{link} -> {exe}")
+            return
+        except OSError:
+            continue
+    raise SystemExit("couldn't write /usr/local/bin or ~/.local/bin")
+
+
+# --- the command line ---
+
+HELP_FR = """\
+Ligne téléphonique entre toi et tes sessions Claude Code.
+
+Services
+  status                       état des services, du téléphone et des postes
+  up | down | restart [svc]    démarrer, arrêter, redémarrer (asterisk, whisper, daemon)
+  install-services             installer/mettre à jour les services systemd
+  logs [svc] [-f]              journaux (daemon par défaut ; -f pour suivre)
+
+Réglages
+  config show [mot]            tous les réglages (* = changés dans config.toml)
+  config get|set|unset CLÉ [VALEUR]   lire, changer, remettre par défaut (appliqué tout de suite)
+  config edit                  ouvrir config.toml dans l'éditeur, puis appliquer
+  codec [g722|opus|ulaw|…]     codec imposé au téléphone (sans argument : l'actuel)
+  whisper [modèle] [--beam N]  modèle de reconnaissance vocale (base-q8_0, small-q8_0, …)
+  voice [claude|operator|whisper] [VOIX]   voix Piper
+  hold-music --file F | --reset   musique d'attente
+
+Partages SMB (dossiers sur d'autres machines, pour Claude)
+  smb add NOM //serveur/partage[/dossier] -u USER [-d DOMAINE]   (demande le mot de passe)
+  smb list | test NOM | rm NOM | ls NOM [dossier]
+  smb pull NOM [dossier] | push NOM [dossier] [--force] [--delete]
+
+Sessions et appels
+  list                         sessions Claude en ligne et leurs postes
+  attach [session]             rejoindre Claude dans tmux (Ctrl-b d pour ressortir)
+  vm                           questions laissées en messagerie
+  say "texte"                  faire parler la voix (fichier son)
+  safe-code CODE               code du prochain coffre-fort (démo)
+
+Divers
+  link                         rendre « phone » disponible partout (PATH)
+  secret sip|ari               mot de passe SIP / ARI
+  push [setup|test]            notifications d'appels manqués (ntfy)
+  lights …  meetings  meeting-test
+
+« phone COMMANDE -h » détaille une commande.
+"""
+
+HELP_EN = """\
+A phone line between you and your Claude Code sessions.
+
+Services:  status, up|down|restart [svc], install-services, logs [svc] [-f]
+Settings:  config show|get|set|unset|edit, codec [g722|opus|...], whisper [model] [--beam N],
+           voice [claude|operator|whisper] [VOICE], hold-music
+SMB:       smb add NAME //server/share[/folder] -u USER, smb list|test|rm|ls|pull|push
+Sessions:  list, attach [session], vm, say TEXT, safe-code CODE
+Other:     link, secret sip|ari, push, lights, meetings, meeting-test
+
+"phone COMMAND -h" for details.
+"""
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(prog="phone")
-    sub = p.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("up", cmd_up), ("down", cmd_down), ("restart", cmd_restart)):
-        sp = sub.add_parser(name)
-        sp.add_argument("only", nargs="?", choices=list(SERVICES))
+    try:
+        fr = config.load().language == "fr"
+    except Exception:
+        fr = False
+    p = argparse.ArgumentParser(prog="phone", description=HELP_FR if fr else HELP_EN,
+                                formatter_class=argparse.RawDescriptionHelpFormatter, usage="phone COMMANDE ...")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMANDE" if fr else "COMMAND", title=None)
+    hidden = None  # each command is described in the grouped help above, not listed again
+
+    def add(name, fn, help=None, **kw):
+        sp = sub.add_parser(name, help=help, **kw)
         sp.set_defaults(fn=fn)
-    sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("install-services", help="run everything under systemd --user").set_defaults(fn=cmd_install_services)
-    sub.add_parser("uninstall-services").set_defaults(fn=cmd_uninstall_services)
-    sub.add_parser("list").set_defaults(fn=cmd_list)
-    sub.add_parser("vm", help="pending voicemail questions").set_defaults(fn=cmd_vm)
-    sp = sub.add_parser("hook")
-    sp.add_argument("event", choices=["session-start", "session-end", "prompt", "stop"])
-    sp.set_defaults(fn=cmd_hook)
-    sub.add_parser("daemon").set_defaults(fn=cmd_daemon)
-    sub.add_parser("mcp").set_defaults(fn=cmd_mcp)
-    sp = sub.add_parser("secret", help="print (creating if needed) a secret: sip | ari")
-    sp.add_argument("name", choices=["sip", "ari"])
-    sp.set_defaults(fn=cmd_secret)
-    sp = sub.add_parser("hold-music", help="use an audio file as hold music (--file), go back to the built-in "
-                                           "tune (--reset), or generate one with ElevenLabs Music")
+        return sp
+
+    for name, fn in (("up", cmd_up), ("down", cmd_down), ("restart", cmd_restart)):
+        add(name, fn, hidden).add_argument("only", nargs="?", choices=list(SERVICES))
+    add("status", cmd_status, hidden)
+    add("install-services", cmd_install_services, hidden)
+    add("uninstall-services", cmd_uninstall_services, hidden)
+    sp = add("logs", cmd_logs, hidden)
+    sp.add_argument("service", nargs="?", choices=list(SERVICES), default="daemon")
+    sp.add_argument("-f", "--follow", action="store_true")
+    sp.add_argument("-n", "--lines", type=int, default=50)
+
+    sp = add("config", cmd_config, hidden, description="phone config show|get|set|unset|edit|apply|path")
+    sp.add_argument("action", nargs="?", choices=["show", "get", "set", "unset", "edit", "apply", "path"])
+    sp.add_argument("key", nargs="?")
+    sp.add_argument("value", nargs="?")
+    sp.add_argument("--no-apply", action="store_true", help="only write config.toml")
+    add("codec", cmd_codec, hidden).add_argument("codec", nargs="?")
+    sp = add("whisper", cmd_whisper, hidden)
+    sp.add_argument("model", nargs="?")
+    sp.add_argument("--beam", type=int)
+    sp.add_argument("--threads", type=int)
+    sp = add("voice", cmd_voice, hidden)
+    sp.add_argument("who", nargs="?")
+    sp.add_argument("voice", nargs="?")
+    sp = add("hold-music", cmd_hold_music, hidden)
     sp.add_argument("prompt", nargs="?")
     sp.add_argument("--seconds", type=int, default=60)
     sp.add_argument("--file", help="any audio file ffmpeg reads (wav, mp3, ...)")
     sp.add_argument("--reset", action="store_true")
-    sp.set_defaults(fn=cmd_hold_music)
-    sp = sub.add_parser("push", help="set up (or test) missed-call pushes to the ntfy app")
-    sp.add_argument("action", nargs="?", choices=["setup", "test"], default="setup")
-    sp.set_defaults(fn=cmd_push)
-    sp = sub.add_parser("smb", help="SMB shares Claude can work on: add, list, test, rm, ls, pull, push",
-                        description="phone smb add NAME //server/share[/folder] -u USER  (asks for the password)")
+
+    sp = add("smb", cmd_smb, hidden,
+             description="phone smb add NAME //server/share[/folder] -u USER  (asks for the password)")
     sp.add_argument("action", choices=["add", "list", "test", "rm", "ls", "pull", "push"])
     sp.add_argument("name", nargs="?")
     sp.add_argument("address", nargs="?", help="add: //server/share[/folder]; ls/pull/push: folder inside the share")
@@ -460,19 +697,27 @@ def main() -> None:
     sp.add_argument("--password-stdin", action="store_true", help="read the password from stdin instead of asking")
     sp.add_argument("--force", action="store_true")
     sp.add_argument("--delete", action="store_true")
-    sp.set_defaults(fn=cmd_smb)
-    sp = sub.add_parser("say", help="render text to speech, print the media URI")
-    sp.add_argument("text")
-    sp.set_defaults(fn=cmd_say)
-    sp = sub.add_parser("safe-code", help="fix the code of the next Crack the Safe game (for demos)")
-    sp.add_argument("code")
-    sp.set_defaults(fn=cmd_safe_code)
-    sub.add_parser("meeting-test", help="preview a meeting alert (whisper and screen)").set_defaults(fn=cmd_meeting_test)
-    sub.add_parser("meetings", help="upcoming meetings the alerts will use").set_defaults(fn=cmd_meetings)
-    sp = sub.add_parser("lights", help="Govee lights: on, off, red, 50 percent, focus, party... or find")
-    sp.add_argument("words", nargs="+")
-    sp.set_defaults(fn=cmd_lights)
-    sub.add_parser("config", help="regenerate Asterisk config").set_defaults(fn=lambda a: render_asterisk_config())
+
+    add("list", cmd_list, hidden)
+    add("attach", cmd_attach, hidden).add_argument("name", nargs="?")
+    add("vm", cmd_vm, hidden)
+    add("say", cmd_say, hidden).add_argument("text")
+    add("safe-code", cmd_safe_code, hidden).add_argument("code")
+
+    add("link", cmd_link, hidden)
+    add("secret", cmd_secret, hidden).add_argument("name", choices=["sip", "ari"])
+    add("push", cmd_push, hidden).add_argument("action", nargs="?", choices=["setup", "test"], default="setup")
+    add("lights", cmd_lights, hidden).add_argument("words", nargs="+")
+    add("meetings", cmd_meetings, hidden)
+    add("meeting-test", cmd_meeting_test, hidden)
+    # Run by Claude Code and systemd, not by hand.
+    add("hook", cmd_hook, hidden).add_argument("event", choices=["session-start", "session-end", "prompt", "stop"])
+    add("daemon", cmd_daemon, hidden)
+    add("mcp", cmd_mcp, hidden)
+
+    if len(sys.argv) == 1:
+        p.print_help()
+        return
     a = p.parse_args()
     a.fn(a)
 
