@@ -88,11 +88,11 @@ def test_pull_edit_push_with_conflict(remote):
     (local / "index.html").write_text("<h1>v2</h1>")
     (local / "src" / "new.js").write_text("new")
     (local / "src" / "app.js").write_text("mine")
-    (root / "site" / "src" / "app.js").write_text("theirs, longer")  # changed on the PC meanwhile
+    (root / "site" / "src" / "app.js").write_text("theirs!")  # changed on the PC meanwhile, same second
     r = smb.push("pc", "site")
     assert sorted(r["sent"]) == ["site/index.html", "site/src/new.js"] and r["conflicts"] == ["site/src/app.js"]
     assert (root / "site" / "index.html").read_text() == "<h1>v2</h1>"
-    assert (root / "site" / "src" / "app.js").read_text() == "theirs, longer"
+    assert (root / "site" / "src" / "app.js").read_text() == "theirs!"
     assert smb.push("pc", "site", force=True)["sent"] == ["site/src/app.js"]
     assert (root / "site" / "src" / "app.js").read_text() == "mine"
 

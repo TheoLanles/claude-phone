@@ -284,7 +284,7 @@ def _changed_remotely(s: Share, f: str, known: dict) -> bool:
         st = smbclient.stat(_remote(s, f))
     except FileNotFoundError:
         return True  # deleted there
-    return st.st_size != known["size"] or abs(st.st_mtime - known["mtime"]) > 1
+    return st.st_size != known["size"] or abs(st.st_mtime - known["mtime"]) > 1e-3  # same FILETIME both times
 
 
 def _manifest_file(name: str) -> Path:
