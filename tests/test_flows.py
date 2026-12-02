@@ -365,3 +365,13 @@ def test_long_replies_are_spoken_sentence_by_sentence(ctl, monkeypatch):
 def test_sentences_merges_fragments():
     assert tts.sentences("Oui. Bien sûr, je m'en occupe tout de suite. Fini !") == [
         "Oui. Bien sûr, je m'en occupe tout de suite.", "Fini !"]
+
+
+
+def test_calling_a_project_that_isnt_running(ctl):
+    registry.register("s", "todo", "main", None, "/r", "tab")
+    registry.unregister("s")
+    call = FakeCall()
+    run(ctl.dial_session(call, 301))
+    assert call.played == ["tts:" + tts.PHRASES["project_offline"].format(label="todo")]
+    assert ("todo", "301") in daemon.directory([], ctl.s)

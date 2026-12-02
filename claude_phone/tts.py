@@ -242,6 +242,7 @@ class ByLanguage(Mapping):
 PHRASES = ByLanguage({
     "en": {
         "no_session": "There's no session on that extension.",
+        "project_offline": "{label} isn't running right now.",
         "vm_none": "You have no messages. Back to work.",
         "vm_intro": "You have {n} {questions} waiting.",
         "vm_done": "That's everything. The message light is off.",
@@ -268,6 +269,7 @@ PHRASES = ByLanguage({
     },
     "fr": {
         "no_session": "Il n'y a aucune session sur ce poste.",
+        "project_offline": "{label} n'est pas lancé en ce moment.",
         "vm_none": "Tu n'as aucun message. Au travail !",
         "vm_intro": "Tu as {n} {questions} en attente.",
         "vm_done": "C'est tout. Le voyant des messages est éteint.",

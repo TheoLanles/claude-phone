@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS voicemails (
   answered_at REAL,
   delivery    TEXT                              -- sent | session-ended | failed:<why>
 );
+CREATE TABLE IF NOT EXISTS projects (     -- each project keeps its extension, so the phone's directory stays right
+  project   TEXT PRIMARY KEY,               -- repo, or repo/worktree
+  ext       INTEGER UNIQUE NOT NULL,
+  last_seen REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ringtones (
   repo TEXT PRIMARY KEY,
   ring INTEGER NOT NULL
@@ -124,9 +129,23 @@ def register(session_id: str, repo: str, branch: str | None, worktree: str | Non
                 # Pending questions from the replaced session now belong to the tab's new session.
                 db.execute("UPDATE voicemails SET session_id=? WHERE session_id=? AND state='pending'",
                            (session_id, prev["session_id"]))
+        key = project_key(repo, worktree)
         if ext is None:
             used = {r[0] for r in db.execute("SELECT ext FROM sessions")}
-            ext = next((e for e in range(s.first_session_ext, s.last_session_ext + 1) if e not in used), None)
+            mine = db.execute("SELECT ext FROM projects WHERE project=?", (key,)).fetchone()
+            if mine and mine[0] not in used:
+                ext = mine[0]  # the project's own number
+            else:
+                # A new project, or a second session of one: a free number no other project owns, else the
+                # number of the project unseen the longest, which then gets a new one next time.
+                free = [e for e in range(s.first_session_ext, s.last_session_ext + 1) if e not in used]
+                owned = {r[0] for r in db.execute("SELECT ext FROM projects WHERE project<>?", (key,))}
+                ext = next((e for e in free if e not in owned), None)
+                if ext is None and free:
+                    marks = ",".join("?" * len(free))
+                    ext = db.execute(f"SELECT ext FROM projects WHERE ext IN ({marks}) ORDER BY last_seen LIMIT 1",
+                                     free).fetchone()[0]
+                    db.execute("DELETE FROM projects WHERE ext=?", (ext,))
             if ext is None:
                 db.execute("ROLLBACK")
                 raise RuntimeError("no free extensions")
@@ -137,8 +156,20 @@ def register(session_id: str, repo: str, branch: str | None, worktree: str | Non
                  worktree=excluded.worktree, cwd=excluded.cwd, iterm_id=excluded.iterm_id, updated_at=excluded.updated_at""",
             (session_id, ext, repo, branch, worktree, cwd, iterm_id, now, now),
         )
+        db.execute("INSERT OR IGNORE INTO projects (project, ext, last_seen) VALUES (?,?,?)", (key, ext, now))
+        db.execute("UPDATE projects SET last_seen=? WHERE project=?", (now, key))
         db.execute("COMMIT")
         return _session(db.execute("SELECT * FROM sessions WHERE session_id=?", (session_id,)).fetchone())
+
+
+def project_key(repo: str, worktree: str | None) -> str:
+    return f"{repo}/{worktree}" if worktree else repo
+
+
+def projects() -> list[tuple[str, int]]:
+    """(project, extension) of every project seen, by extension."""
+    with connect() as db:
+        return [(r[0], r[1]) for r in db.execute("SELECT project, ext FROM projects ORDER BY ext")]
 
 
 def unregister(session_id: str) -> None:

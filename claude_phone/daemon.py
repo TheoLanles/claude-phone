@@ -55,14 +55,24 @@ def fixed_lines(s: config.Settings) -> list[tuple[str, str]]:
 
 
 def directory(sessions: list[registry.Session], s: config.Settings) -> list[tuple[str, str]]:
-    return [(caller_id(x.label, s.callerid_max), str(x.ext)) for x in sessions] + fixed_lines(s)
+    """Live sessions, then known projects that aren't running (their numbers don't change, so a phone that
+    refreshes its directory only every few minutes still shows the right names), then the fixed lines."""
+    live = {x.ext for x in sessions}
+    rows = [(x.ext, caller_id(x.label, s.callerid_max)) for x in sessions]
+    rows += [(ext, caller_id(p, s.callerid_max)) for p, ext in registry.projects() if ext not in live]
+    return [(name, str(ext)) for ext, name in sorted(rows)] + fixed_lines(s)
+
+
+def project_at(ext: int) -> str | None:
+    return next((p for p, e in registry.projects() if e == ext), None)
 
 
 def line_name(exten: str, s: config.Settings) -> str | None:
     """What the phone's screen shows for a number dialled: a session's repo/branch, or the line's name."""
     if exten.isdigit() and s.first_session_ext <= int(exten) <= s.last_session_ext:
         sess = registry.by_ext(int(exten))
-        return caller_id(sess.label, s.callerid_max) if sess else None
+        name = sess.label if sess else project_at(int(exten))
+        return caller_id(name, s.callerid_max) if name else None
     return dict((n, name) for name, n in fixed_lines(s)).get(exten)
 
 
@@ -396,7 +406,9 @@ class Controller:
         sess = registry.by_ext(ext)
         if not sess:
             lg.info("dialled %s: no session", ext)
-            await call.play(tts.phrase("no_session"))
+            known = project_at(ext)
+            await call.play(tts.phrase("project_offline", label=tts.spoken_label(known)) if known
+                            else tts.phrase("no_session"))
             return
         await self.show_name(call, caller_id(sess.label, self.s.callerid_max))  # also when the operator connects
         await self.hold(call, sess)
