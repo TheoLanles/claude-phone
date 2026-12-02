@@ -46,14 +46,41 @@ def ringtone(repo: str, overrides: dict) -> int:
     return registry.ringtone(repo)
 
 
+def fixed_lines(s: config.Settings) -> list[tuple[str, str]]:
+    """(name, number) of the lines that aren't sessions, in the configured language."""
+    w = tts.WORDS
+    return [(w["name_operator"], s.operator_ext), (w["name_voicemail"], s.voicemail_ext),
+            (w["name_allhands"], s.allhands_ext), (w["name_echo"], "600"), (w["name_tone"], "601"),
+            (w["name_safe"], s.safe_ext)]
+
+
+def directory(sessions: list[registry.Session], s: config.Settings) -> list[tuple[str, str]]:
+    return [(caller_id(x.label, s.callerid_max), str(x.ext)) for x in sessions] + fixed_lines(s)
+
+
+def line_name(exten: str, s: config.Settings) -> str | None:
+    """What the phone's screen shows for a number dialled: a session's repo/branch, or the line's name."""
+    if exten.isdigit() and s.first_session_ext <= int(exten) <= s.last_session_ext:
+        sess = registry.by_ext(int(exten))
+        return caller_id(sess.label, s.callerid_max) if sess else None
+    return dict((n, name) for name, n in fixed_lines(s)).get(exten)
+
+
 def phonebook_xml(sessions: list[registry.Session], s: config.Settings) -> str:
     """Yealink remote phonebook: live sessions, then the fixed lines."""
     from xml.sax.saxutils import escape
-    entries = [(caller_id(x.label, s.callerid_max), str(x.ext)) for x in sessions]
-    entries += [("Voicemail", s.voicemail_ext), ("Echo test", "600")]
     rows = "".join(f"<DirectoryEntry><Name>{escape(n)}</Name><Telephone>{escape(t)}</Telephone></DirectoryEntry>"
-                   for n, t in entries)
+                   for n, t in directory(sessions, s))
     return f'<?xml version="1.0" encoding="UTF-8"?><YealinkIPPhoneDirectory>{rows}</YealinkIPPhoneDirectory>'
+
+
+def grandstream_xml(sessions: list[registry.Session], s: config.Settings) -> str:
+    """Grandstream phonebook (Phonebook XML Server: http://<lan_ip>:8766/gs; the phone appends /phonebook.xml)."""
+    from xml.sax.saxutils import escape
+    rows = "".join(f"<Contact><FirstName>{escape(n)}</FirstName><LastName></LastName>"
+                   f"<Phone type=\"Work\"><phonenumber>{escape(t)}</phonenumber><accountindex>1</accountindex></Phone>"
+                   f"</Contact>" for n, t in directory(sessions, s))
+    return f'<?xml version="1.0" encoding="UTF-8"?><AddressBook>{rows}</AddressBook>'
 
 
 def browser_xml(sessions: list[registry.Session], s: config.Settings) -> str:
@@ -288,6 +315,7 @@ class Controller:
                 return
             async with self.line:
                 await call.answer()
+                await self.show_name(call, line_name(exten, self.s))
                 if exten == self.s.voicemail_ext:
                     await self.voicemail(call)
                 elif exten == self.s.operator_ext:
@@ -370,11 +398,13 @@ class Controller:
             lg.info("dialled %s: no session", ext)
             await call.play(tts.phrase("no_session"))
             return
+        await self.show_name(call, caller_id(sess.label, self.s.callerid_max))  # also when the operator connects
         await self.hold(call, sess)
         greeting = await tts.render_async(tts.PHRASES["connected"].format(label=tts.spoken_label(sess.label)), sess.repo)
         await call.play(greeting, tts.beep())
         live = self.s.live_calls
         first_sent: str | None = None
+        quiet = 0  # silent recordings in a row
         while True:
             name = f"in-{ext}-{time.time_ns()}"
             # Live: a pause ends what you say, so the exchange keeps moving.
@@ -387,10 +417,16 @@ class Controller:
                     await call.play(tts.phrase("transcribe_failed"))
                 return first_sent
             if not text:
+                quiet += 1
+                # Live, a recording ends after live_silence seconds of quiet, pause before speaking included:
+                # keep listening a few times before deciding the caller has finished.
+                if live and call.up and text == "" and quiet < max(1, self.s.live_patience):
+                    continue
                 lg.info("dial-in %s: nothing said, nothing sent", ext)
                 if call.up:
                     await call.play(tts.phrase("goodbye" if first_sent else "nothing_heard"))
                 return first_sent
+            quiet = 0
             sess = registry.by_ext(ext) or sess  # may have been re-registered during the call
             on_line = live and call.up
             # The marker tells Claude how its answer reaches the owner (see notify_<owner>'s description):
@@ -415,6 +451,15 @@ class Controller:
             lg.info("dial-in %s: reading reply %r", ext, spoken)
             media = await tts.render_async(spoken, sess.repo) if spoken else tts.phrase("reply_empty")
             await call.play(media, tts.beep())
+
+    async def show_name(self, call: Call, name: str | None) -> None:
+        """Put the line's name on the caller's screen (a connected-line update: SIP UPDATE or re-INVITE)."""
+        if not name:
+            return
+        try:
+            await self.ari.post(f"/channels/{call.id}/variable", variable="CONNECTEDLINE(name)", value=name)
+        except Exception as e:
+            lg.info("connected line name not set: %r", e)
 
     async def await_reply(self, call: Call, sess: registry.Session, since: float) -> str | None:
         """Hold music until the session's Stop hook saves a reply newer than `since`; None after live_wait."""
@@ -938,7 +983,7 @@ class Controller:
         if ip_address(request.remote or "0.0.0.0") not in ip_network(self.s.lan_cidr):
             raise web.HTTPForbidden()
         lg.info("phonebook %s fetched by %s", request.path, request.remote)
-        render = browser_xml if request.path == "/sessions.xml" else phonebook_xml
+        render = {"/sessions.xml": browser_xml, "/gs/phonebook.xml": grandstream_xml}.get(request.path, phonebook_xml)
         return web.Response(text=render(registry.all_sessions(), self.s), content_type="text/xml")
 
     async def http_whisper(self, request: web.Request) -> web.Response:
@@ -993,6 +1038,7 @@ async def main() -> None:
     book = web.Application()
     book.router.add_get("/phonebook.xml", c.http_sessions)
     book.router.add_get("/sessions.xml", c.http_sessions)
+    book.router.add_get("/gs/phonebook.xml", c.http_sessions)
     book.router.add_get("/dnd/{state:on|off}", c.http_dnd)
     book_runner = web.AppRunner(book)
     await book_runner.setup()

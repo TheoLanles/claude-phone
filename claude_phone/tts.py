@@ -267,11 +267,15 @@ WORDS = ByLanguage({
     "en": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
            "or": " or ", "extension": "extension", "transfer_to": "Putting you through to {label}.",
            "by_phone": "[By phone]", "live": "[On the phone, live]",
-           "code_on_screen": "the code is on screen", "more_on_screen": "The rest is on screen."},
+           "code_on_screen": "the code is on screen", "more_on_screen": "The rest is on screen.",
+           "name_operator": "Operator", "name_voicemail": "Voicemail", "name_allhands": "All sessions",
+           "name_safe": "Crack the Safe", "name_echo": "Echo test", "name_tone": "Tone test"},
     "fr": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
            "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}.",
            "by_phone": "[Au téléphone]", "live": "[Au téléphone, en direct]",
-           "code_on_screen": "le code est à l'écran", "more_on_screen": "La suite est à l'écran."},
+           "code_on_screen": "le code est à l'écran", "more_on_screen": "La suite est à l'écran.",
+           "name_operator": "Secrétaire", "name_voicemail": "Messagerie", "name_allhands": "Toutes les sessions",
+           "name_safe": "Coffre-fort", "name_echo": "Test d'écho", "name_tone": "Tonalité"},
 })
 
 
@@ -321,12 +325,12 @@ OPERATOR = ByLanguage({
         "important": "Your call is important to us. Please continue to hold, or press hash to leave your message now.",
     },
     "fr": {
-        "greeting": "Standard, j'écoute ?",
+        "greeting": "Secrétariat, j'écoute ?",
         "connecting": "Je vous passe {label}. Ne quittez pas.",
         "which": "J'ai {options}. Lequel voulez-vous ?",
         "unplaced": "Désolée, je ne trouve pas votre correspondant. Composez directement son poste. Au revoir !",
         "again": "Pardon, je n'ai pas compris. Qui souhaitez-vous joindre ?",
-        "nobody": "Désolée, il n'y a personne au standard pour le moment. Au revoir !",
+        "nobody": "Désolée, il n'y a personne pour le moment. Au revoir !",
         "else": "Autre chose ?",
         "bye": "Très bien. Au revoir !",
         "hold": "{label} est occupé sur une tâche. Ne quittez pas, je vous le passe dès qu'il a fini. "

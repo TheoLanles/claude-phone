@@ -27,7 +27,7 @@ def test_french_switches_everything(toml):
     assert (s.piper_voice, s.operator_voice, s.whisper_language) == (
         "fr_FR-tom-medium", "fr_FR-siwis-medium", "fr")
     assert tts.PHRASES["sent"] == "Envoyé."
-    assert tts.OPERATOR["greeting"] == "Standard, j'écoute ?"
+    assert tts.OPERATOR["greeting"] == "Secrétariat, j'écoute ?"
     assert tts.WORDS["transfer_to"].format(label="api") == "Je te passe api."
     assert set(tts.PHRASES) == set(tts.PHRASES.tables["fr"]) and set(tts.OPERATOR) == set(tts.OPERATOR.tables["fr"])
 
@@ -67,3 +67,33 @@ def test_subtitle_credits_are_dropped():
     from claude_phone import stt
     assert stt._CREDITS.sub(" ", "Ça va, Claude ? *Sous-titres par la communauté d'Amara.org*").strip() == "Ça va, Claude ?"
     assert stt._NOISE.match("Sous-titres réalisés par la communauté d'Amara.org")
+
+
+def test_line_names_and_grandstream_phonebook(toml):
+    from claude_phone import daemon, registry
+    toml('language = "fr"\n')
+    s = config.load()
+    registry.register("s", "todo", "main", None, "/r", "tab")
+    assert daemon.line_name("0", s) == "Secrétaire"
+    assert daemon.line_name("500", s) == "Messagerie"
+    assert daemon.line_name("301", s) == "todo/main"
+    assert daemon.line_name("302", s) is None
+    xml = daemon.grandstream_xml(registry.all_sessions(), s)
+    assert "<FirstName>Secrétaire</FirstName>" in xml and "<phonenumber>0</phonenumber>" in xml
+    assert "<FirstName>todo/main</FirstName>" in xml
+
+
+def test_short_clips_get_a_small_audio_context(tmp_path):
+    import array
+    import wave
+    from claude_phone import stt
+    assert (stt.audio_ctx(3), stt.audio_ctx(12), stt.audio_ctx(40)) == (512, 768, 0)
+    rate = 16000
+    loud = array.array("h", [3000, -3000] * (rate // 2))  # 1 s of speech-level signal
+    quiet = array.array("h", [0] * (rate * 4))  # 4 s of silence
+    f = tmp_path / "x.wav16"
+    with wave.open(str(f), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
+        w.writeframes((quiet + loud + quiet).tobytes())
+    audio, seconds, voiced = stt.trimmed(f)
+    assert 1.4 < seconds < 1.8 and 0.9 < voiced < 1.1 and audio[:4] == b"RIFF"

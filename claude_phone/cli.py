@@ -15,7 +15,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import config, keychain, registry
+from . import config, keychain, registry, tts
 
 RUN = config.HOME / "run"
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}"
@@ -30,15 +30,16 @@ def render_asterisk_config() -> None:
         "RUN": str(config.ASTERISK_RUN), "ARI_PORT": str(s.ari_port), "LAN_IP": s.lan_ip,
         "LAN_CIDR": s.lan_cidr, "DESK_EXT": s.desk_ext, "SOFT_EXT": s.softphone_ext,
         "SIP_PASSWORD": keychain.get_or_create("sip"), "ARI_PASSWORD": keychain.get_or_create("ari"),
+        "ECHO_NAME": tts.WORDS["name_echo"], "TONE_NAME": tts.WORDS["name_tone"],
     }
     config.ASTERISK_ETC.mkdir(parents=True, exist_ok=True)
     (config.HOME / "logs" / "asterisk").mkdir(parents=True, exist_ok=True)
     for tmpl in sorted((config.REPO / "asterisk").glob("*.conf.tmpl")):
-        text = tmpl.read_text()
+        text = tmpl.read_text(encoding="utf-8")
         for k, v in subs.items():
             text = text.replace(f"@@{k}@@", v)
         out = config.ASTERISK_ETC / tmpl.name.removesuffix(".tmpl")
-        out.write_text(text)
+        out.write_text(text, encoding="utf-8")
         out.chmod(0o600)
 
 

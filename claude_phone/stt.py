@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import array
+import io
 import re
 import wave
 from pathlib import Path
@@ -36,6 +37,40 @@ def speech_seconds(path: Path, threshold: int = 200) -> float:
     return voiced / 50
 
 
+def trimmed(path: Path, threshold: int = 200, pad: float = 0.3) -> tuple[bytes, float, float]:
+    """(wav bytes without the silence before and after the speech, their duration, voiced seconds).
+    Less audio to encode, and short phrases fit the small audio context below."""
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2 or w.getnchannels() != 1:
+            return path.read_bytes(), w.getnframes() / w.getframerate(), 1.0
+        rate = w.getframerate()
+        a = array.array("h", w.readframes(w.getnframes()))
+    step = rate // 50
+    voiced = [i for i in range(0, len(a) - step, step)
+              if (sum(x * x for x in a[i:i + step]) / step) ** 0.5 > threshold]
+    if not voiced:
+        return b"", 0.0, 0.0
+    lo = max(0, voiced[0] - int(pad * rate))
+    hi = min(len(a), voiced[-1] + step + int(pad * rate))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(a[lo:hi].tobytes())
+    return out.getvalue(), (hi - lo) / rate, len(voiced) / 50
+
+
+def audio_ctx(seconds: float) -> int:
+    """Encoder context for a clip: whisper encodes a 30 s window (1500) whatever the length. 512 covers 10 s and is
+    ~3x faster on CPU with the same text; tighter sizes made it loop (measured on real calls, 2026-12-02)."""
+    if seconds <= 10:
+        return 512
+    if seconds <= 15:
+        return 768
+    return 0  # whole window
+
+
 def vocabulary(extra: str = "") -> str:
     """Prompt whisper with live repo and branch names (and any extra words expected) so it spells them right.
     The prompt also sets the language whisper leans to: in French it is a French sentence, without the English
@@ -56,16 +91,19 @@ def vocabulary(extra: str = "") -> str:
 async def transcribe(path: Path, extra: str = "") -> str:
     """Returns the transcript, or '' when nothing was said."""
     lg = log.get("stt")
-    voiced = speech_seconds(path)
+    audio, seconds, voiced = trimmed(path)
     if voiced < 0.1:
         lg.info("no speech in %s (voiced %.2fs)", path.name, voiced)
         return ""
     s = config.load()
     form = aiohttp.FormData()
-    form.add_field("file", path.read_bytes(), filename="audio.wav", content_type="audio/wav")
+    form.add_field("file", audio, filename="audio.wav", content_type="audio/wav")
     form.add_field("response_format", "json")
     form.add_field("temperature", "0.0")
     form.add_field("prompt", vocabulary(extra))
+    ctx = audio_ctx(seconds) if s.whisper_fast else 0
+    if ctx:
+        form.add_field("audio_ctx", str(ctx))
     async with aiohttp.ClientSession() as http:
         async with http.post(f"{s.whisper_url}/inference", data=form, timeout=aiohttp.ClientTimeout(total=30)) as r:
             r.raise_for_status()
