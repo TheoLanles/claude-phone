@@ -127,6 +127,30 @@ cd ~/mon-repo && claude
 - Le **0** est l'opérateur, le **9** envoie un message à toutes les sessions, le **500** est la messagerie vocale.
 - Tu peux fermer SSH : tmux et les services continuent de tourner. Reviens avec `tmux attach`.
 
+## La commande `phone`
+
+`phone link` la rend disponible dans tous les dossiers (lien dans `/usr/local/bin`). `phone -h` liste tout,
+groupé par thème. Les réglages se changent sans éditer de fichier et s'appliquent tout de suite :
+
+```bash
+phone codec opus            # ou g722 (défaut), ulaw…  ; sans argument : le codec actuel
+phone whisper small-q8_0    # change de modèle (téléchargé si besoin) ; phone whisper --beam 5
+phone voice claude fr_FR-upmc-medium:pierre
+phone config show whisper   # réglages contenant « whisper » (* = changés dans config.toml)
+phone config set live_patience 6
+phone config unset codecs   # retour au défaut
+phone config edit           # config.toml dans nano, puis appliqué
+phone logs -f               # journal du daemon en direct (phone logs asterisk, phone logs whisper)
+phone attach                # rejoindre Claude dans tmux
+```
+
+Depuis le PC Windows, un `phone.cmd` dans un dossier du PATH lance la même commande sur la CT par SSH :
+
+```bat
+@echo off
+ssh -t -q -i "%USERPROFILE%\.ssh\ma_cle" claude@192.168.1.23 phone %*
+```
+
 ## Dossiers distants (SMB / partage Windows)
 
 La CT non privilégiée ne peut pas monter de partage SMB ; claude-phone parle SMB lui-même. Enregistre le
