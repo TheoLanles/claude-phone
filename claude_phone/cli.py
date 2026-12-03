@@ -119,7 +119,8 @@ SERVICES = {
                           "--port", str(s.whisper_port), "-t", str(s.whisper_threads), "--no-timestamps",
                           "-l", s.whisper_language] + (["-bs", str(s.whisper_beam)] if s.whisper_beam > 1 else []),
     "pocket": lambda s: [str(pocket_bin()), "serve", "--host", "127.0.0.1", "--port", str(s.pocket_port),
-                         "--language", s.pocket_language, "--default-voice", s.pocket_voice],
+                         "--language", s.pocket_language, "--default-voice", s.pocket_voice]
+                        + (["--quantize"] if s.pocket_quantize else []),
     "daemon": lambda s: py_argv("daemon"),
 }
 

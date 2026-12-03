@@ -85,6 +85,7 @@ class Settings:
     pocket_language: str = "english"
     pocket_voice: str = "alba"
     pocket_port: int = 8912
+    pocket_quantize: bool = False  # int8 weights: ~15% faster on CPU (x1.53 vs x1.32 real time on 4 cores)
     # Yealink Push XML: summaries of calls and meetings on the desk phone's screen. The phone must list lan_ip
     # as its Push XML Server. desk_ip: empty means the address the phone registered from.
     screen_push: bool = False

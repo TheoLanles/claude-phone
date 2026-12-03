@@ -59,7 +59,7 @@ Le matériel testé est le Grandstream (poste 200) et Linphone. La configuration
 | `whisper_model`, `whisper_beam` | précision et vitesse de la transcription (`ggml-base-q8_0.bin` + beam 5 : ~1,7 s par phrase sur 4 cœurs) |
 | `whisper_words`, `[corrections]` | mots à faire connaître à whisper, et corrections « entendu = voulu » |
 | `piper_voice`, `operator_voice` | voix de Claude et de la Secrétaire (Piper, `modèle:locuteur`) |
-| `tts_provider = "pocket"`, `pocket_voice` | voix de Claude par Pocket TTS de Kyutai (`estelle` en français) |
+| `tts_provider = "pocket"`, `pocket_voice` | voix de Claude par Pocket TTS de Kyutai (`estelle` en français) ; `pocket_quantize = true` : ~15 % plus rapide |
 | `live_calls`, `live_silence`, `live_patience` | conversation en direct |
 | `codecs` | `g722,ulaw,alaw` par défaut, ou `opus` |
 | `answer_settle` | pause après le décroché, pour ne pas couper le début |
