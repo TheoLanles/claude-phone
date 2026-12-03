@@ -49,6 +49,7 @@ def ctl(monkeypatch):
     c.s.answer_settle = 0
     c.line = asyncio.Lock()
     c.meeting, c.window, c.released, c.phone_dnd, c.dnd_ours = None, set(), set(), False, False
+    c.reply_to = {}
 
     class Lamps:  # records what the lamps were told
         def __init__(self):
@@ -409,3 +410,49 @@ def test_dial_in_live_goodbye_hangs_up_after_the_answer(ctl, monkeypatch):
     run(ctl.dial_session(call, 301))
     assert len(ctl.typed) == 1  # no second turn
     assert call.played[-1] == "tts:Je les lance. Au revoir !"  # Claude has the last word: no beep, no goodbye prompt
+
+
+class FakeARI:
+    def __init__(self, online):
+        self.state = online  # ext -> online?
+        self.rang = []
+
+    async def get(self, path, ok404=False):
+        ext = path.rsplit("/", 1)[-1]
+        return {"state": "online" if self.state.get(ext) else "offline"}
+
+
+def test_calls_back_the_phone_called_from(ctl, monkeypatch, tmp_path):
+    monkeypatch.setattr(daemon.config, "HOME", tmp_path)
+    ctl.s.ring_ext, ctl.s.desk_ext, ctl.s.softphone_ext = "200", "200", "201"
+    ctl.ari = FakeARI({"200": True, "201": True})
+    a = registry.register("a", "repo-a", "main", None, "/a", "tab-a")
+    b = registry.register("b", "repo-b", "main", None, "/b", "tab-b")
+    assert run(ctl.target_ext("a")) == "200"  # nothing called yet: ring_ext
+    call = FakeCall()
+    call.caller = "201"
+    ctl.came_from("201")
+    ctl.heard = ["Salut."]
+    run(ctl.dial_session(call, a.ext))
+    assert run(ctl.target_ext("a")) == "201" and run(ctl.target_ext(None)) == "201"
+    ctl.came_from("200")  # then the desk phone called the operator
+    assert run(ctl.target_ext("a")) == "201"  # session a was called from 201
+    assert run(ctl.target_ext("b")) == "200" and run(ctl.target_ext(None)) == "200"
+    ctl.ari.state["201"] = False  # the mobile left the Wi-Fi
+    assert run(ctl.target_ext("a")) == "200"
+    assert run(ctl.desk_online())
+    ctl.came_from("600")  # not one of the owner's phones
+    assert ctl.reply_to[""] == "200"
+    assert daemon.json.loads((tmp_path / "reply-to.json").read_text())["a"] == "201"
+
+
+def test_star_70_toggles_do_not_disturb(ctl):
+    call = FakeCall()
+    run(ctl.toggle_dnd(call))
+    assert ctl.phone_dnd and ctl.hold_reason() == daemon.DND
+    assert call.played == ["tts:" + tts.OPERATOR["dnd_on"]]
+    res = run(ctl.call_owner({"question": "Merge it", "session_id": "s"}))
+    assert res["status"] == "voicemail" and ctl.pushed == []  # held quietly
+    run(ctl.toggle_dnd(call))
+    assert not ctl.phone_dnd and call.played[-1] == "tts:" + tts.OPERATOR["dnd_off"]
+    assert daemon.line_name("*70", ctl.s) == tts.WORDS["name_dnd"]

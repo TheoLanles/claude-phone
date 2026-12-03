@@ -133,6 +133,7 @@ class Call:
     def __init__(self, ari: ARI, channel_id: str):
         self.ari = ari
         self.id = channel_id
+        self.caller: str | None = None  # number that called in, for inbound calls
         self.gone = ari.wait_for(lambda e: e.get("type") in ("StasisEnd", "ChannelDestroyed")
                                  and e.get("channel", {}).get("id") == channel_id)
         self.digits: asyncio.Queue[str] = asyncio.Queue()

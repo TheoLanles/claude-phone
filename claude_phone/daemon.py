@@ -51,7 +51,7 @@ def fixed_lines(s: config.Settings) -> list[tuple[str, str]]:
     w = tts.WORDS
     return [(w["name_operator"], s.operator_ext), (w["name_voicemail"], s.voicemail_ext),
             (w["name_allhands"], s.allhands_ext), (w["name_echo"], "600"), (w["name_tone"], "601"),
-            (w["name_safe"], s.safe_ext)]
+            (w["name_safe"], s.safe_ext), (w["name_dnd"], s.dnd_code)]
 
 
 def directory(sessions: list[registry.Session], s: config.Settings) -> list[tuple[str, str]]:
@@ -162,6 +162,7 @@ class Controller:
         self.phone_dnd = False  # the phone's DND key, as reported by its Action URLs
         self.dnd_ours = False  # we switched the phone's DND on for a meeting, so we switch it off after
         self.load_dnd()
+        self.reply_to: dict[str, str] = self.load_reply_to()  # session id ("" for any) -> phone to call back
         self.lights = lights.Lights(self.s)
 
     # --- lifecycle ---
@@ -329,9 +330,53 @@ class Controller:
         except Exception as e:
             lg.warning("MWI update failed: %r", e)
 
-    async def desk_online(self) -> bool:
-        ep = await self.ari.get(f"/endpoints/PJSIP/{self.s.ring_ext}", ok404=True)
+    def phones(self) -> list[str]:
+        """The owner's phones: the desk phone and the softphone (201, e.g. on a mobile)."""
+        return list(dict.fromkeys(e for e in (self.s.ring_ext, self.s.desk_ext, self.s.softphone_ext) if e))
+
+    async def online(self, ext: str) -> bool:
+        ep = await self.ari.get(f"/endpoints/PJSIP/{ext}", ok404=True)
         return bool(ep) and ep.get("state") == "online"
+
+    async def desk_online(self) -> bool:
+        """Whether any of the owner's phones can ring."""
+        for ext in self.phones():
+            if await self.online(ext):
+                return True
+        return False
+
+    def load_reply_to(self) -> dict:
+        try:
+            return json.loads((config.HOME / "reply-to.json").read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def came_from(self, ext: str | None, session_id: str | None = None) -> None:
+        """The owner called from this phone: Claude calls back there (that session, and the rest until the
+        owner calls from the other phone)."""
+        if ext not in self.phones():
+            return
+        changed = self.reply_to.get("") != ext or (session_id and self.reply_to.get(session_id) != ext)
+        self.reply_to[""] = ext
+        if session_id:
+            self.reply_to[session_id] = ext
+        if changed:
+            live = {s.session_id for s in registry.all_sessions()}
+            self.reply_to = {k: v for k, v in self.reply_to.items() if not k or k in live}
+            try:
+                (config.HOME / "reply-to.json").write_text(json.dumps(self.reply_to))
+            except OSError as e:
+                lg.warning("couldn't save reply-to: %r", e)
+            lg.info("calls back to %s%s", ext, f" for {session_id}" if session_id else "")
+
+    async def target_ext(self, session_id: str | None = None) -> str:
+        """Which phone to ring: the one the owner last called this session from, else the one they last called
+        from at all, else ring_ext; when that one is offline (the mobile away from home), another that's online."""
+        first = (session_id and self.reply_to.get(session_id)) or self.reply_to.get("") or self.s.ring_ext
+        for ext in dict.fromkeys([first, *self.phones()]):
+            if await self.online(ext):
+                return ext
+        return first
 
     # --- events ---
 
@@ -358,6 +403,8 @@ class Controller:
         call = Call(self.ari, ch["id"])
         who = ch.get("caller", {}).get("number")
         lg.info("inbound call from %s to %s", who, exten)
+        call.caller = who  # the phone the owner called from; dial_session ties it to the session
+        self.came_from(who)
         try:
             if self.line.locked():
                 await call.answer()
@@ -378,6 +425,8 @@ class Controller:
                     await self.all_hands(call)
                 elif exten == self.s.safe_ext:
                     await self.crack_the_safe(call)
+                elif exten == self.s.dnd_code:
+                    await self.toggle_dnd(call)
                 elif exten.isdigit() and self.s.first_session_ext <= int(exten) <= self.s.last_session_ext:
                     await self.dial_session(call, int(exten))
                 else:
@@ -444,6 +493,11 @@ class Controller:
             await call.play(await tts.op_async(tts.OPERATOR["which"].format(options=options)), tts.beep())
         await call.play(tts.op(tts.OPERATOR["unplaced" if sessions else "nobody"]))
 
+    async def toggle_dnd(self, call: Call) -> None:
+        """The do-not-disturb code (*70): Claude's calls go to voicemail, without pushes, until dialled again."""
+        self.set_phone_dnd(not self.phone_dnd)
+        await call.play(tts.op(tts.OPERATOR["dnd_on" if self.phone_dnd else "dnd_off"]))
+
     async def dial_session(self, call: Call, ext: int, prefix: str = "", source: str = "") -> str | None:
         """Greet, record, transcribe, type into the session. Returns what was sent (None if nothing)."""
         source = source or f"dial-in {ext}"
@@ -455,6 +509,7 @@ class Controller:
                             else tts.phrase("no_session"))
             return
         await self.show_name(call, caller_id(sess.label, self.s.callerid_max), number=str(ext))  # also via the operator
+        self.came_from(getattr(call, "caller", None), sess.session_id)
         await self.hold(call, sess)
         greeting = await tts.render_async(tts.PHRASES["connected"].format(label=tts.spoken_label(sess.label)), sess.repo)
         await call.play(greeting, tts.beep())
@@ -794,7 +849,8 @@ class Controller:
             headers = {"PJSIP_HEADER(add,Alert-Info)": f"<http://127.0.0.1>;info=Ring{ringtone(c['repo'], self.s.repo_ringtones)}"}
         if not auto_answer:
             self.light_effect("pulse", until=answered, seconds=self.s.ring_seconds)
-        await self.ari.post("/channels", channelId=chan_id, endpoint=f"PJSIP/{self.s.ring_ext}",
+        phone = await self.target_ext(c.get("sid"))
+        await self.ari.post("/channels", channelId=chan_id, endpoint=f"PJSIP/{phone}",
                             app="claude-phone", appArgs="outbound",
                             callerId=f'"{cid}" <{c["ext"] or ""}>', timeout=self.s.ring_seconds,
                             body={"variables": headers})
@@ -808,7 +864,7 @@ class Controller:
         cause = call.gone.result().get("cause_txt") if call.gone in done else "timeout"
         await call.hangup()
         call.close()
-        lg.info("call to %s not answered: %s", self.s.ring_ext, cause)
+        lg.info("call to %s not answered: %s", phone, cause)
         return None, f"{NOT_ANSWERED} ({cause})"
 
     @staticmethod
@@ -1129,7 +1185,8 @@ class Controller:
 
     async def http_health(self, request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "ip_warning": config.ip_warning(), "ari": self.ari.connected.is_set(),
-                                  "desk_online": await self.desk_online(), "line_busy": self.line.locked()})
+                                  "desk_online": await self.desk_online(), "line_busy": self.line.locked(),
+                                  "dnd": self.phone_dnd, "calls_back_to": self.reply_to.get("") or self.s.ring_ext})
 
 
 async def main() -> None:

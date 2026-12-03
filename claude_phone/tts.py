@@ -386,13 +386,15 @@ WORDS = ByLanguage({
            "by_phone": "[By phone]", "live": "[On the phone, live]",
            "code_on_screen": "the code is on screen", "more_on_screen": "The rest is on screen.",
            "name_operator": "Operator", "name_voicemail": "Voicemail", "name_allhands": "All sessions",
-           "name_safe": "Crack the Safe", "name_echo": "Echo test", "name_tone": "Tone test"},
+           "name_safe": "Crack the Safe", "name_echo": "Echo test", "name_tone": "Tone test",
+           "name_dnd": "Do not disturb"},
     "fr": {"question": "question", "questions": "questions", "session": "session", "sessions": "sessions",
            "or": " ou ", "extension": "poste", "transfer_to": "Je te passe {label}.",
            "by_phone": "[Au téléphone]", "live": "[Au téléphone, en direct]",
            "code_on_screen": "le code est à l'écran", "more_on_screen": "La suite est à l'écran.",
            "name_operator": "Secrétaire", "name_voicemail": "Messagerie", "name_allhands": "Toutes les sessions",
-           "name_safe": "Coffre-fort", "name_echo": "Test d'écho", "name_tone": "Tonalité"},
+           "name_safe": "Coffre-fort", "name_echo": "Test d'écho", "name_tone": "Tonalité",
+           "name_dnd": "Ne pas déranger"},
 })
 
 
@@ -492,6 +494,8 @@ OPERATOR = ByLanguage({
         "hold": "{label} is busy on a task. Please hold, and I'll put you through the moment it's done. "
                 "Or press hash to leave your message now.",
         "important": "Your call is important to us. Please continue to hold, or press hash to leave your message now.",
+        "dnd_on": "Do not disturb is on. Claude's calls will go to voicemail.",
+        "dnd_off": "Do not disturb is off. Claude can call you again.",
     },
     "fr": {
         "greeting": "Secrétariat, j'écoute ?",
@@ -506,6 +510,8 @@ OPERATOR = ByLanguage({
                 "Ou appuyez sur dièse pour laisser votre message tout de suite.",
         "important": "Votre appel est important pour nous. Merci de patienter, ou appuyez sur dièse pour laisser "
                      "votre message tout de suite.",
+        "dnd_on": "Mode ne pas déranger activé. Les appels de Claude iront sur la messagerie.",
+        "dnd_off": "Mode ne pas déranger désactivé. Claude peut de nouveau vous appeler.",
     },
 })
 

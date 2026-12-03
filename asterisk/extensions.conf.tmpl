@@ -10,3 +10,6 @@ exten => _X,1,Stasis(claude-phone,${EXTEN})
  same => n,Hangup()
 exten => _X.,1,Stasis(claude-phone,${EXTEN})
  same => n,Hangup()
+; Star codes: *70 do not disturb
+exten => _*X.,1,Stasis(claude-phone,${EXTEN})
+ same => n,Hangup()

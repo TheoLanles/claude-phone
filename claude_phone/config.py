@@ -51,6 +51,7 @@ class Settings:
     allhands_ext: str = "9"
     operator_ext: str = "0"
     safe_ext: str = "7233"  # Crack the Safe: S-A-F-E on the keypad
+    dnd_code: str = "*70"  # do not disturb on/off: Claude's calls go to voicemail, without pushes
     operator_provider: str = "piper"
     operator_voice: str = "en_GB-jenny_dioco-medium"
     first_session_ext: int = 301  # not 1xx: UK 101 is the police, 111 the NHS
