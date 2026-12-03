@@ -24,13 +24,13 @@ def test_french_defaults_and_voice_names(toml):
     assert tts.pocket_voice(None, s) == "estelle"
     assert tts.pocket_voice("fr_FR-siwis-medium", s) == "estelle"  # a Piper name left in operator_voice
     assert tts.pocket_voice("marius", s) == "marius"
-    assert tts.pocket_used(s) and tts.first_piece(None) == 50
+    assert tts.pocket_used(s) and tts.pieces("Oui. " * 30, None) == tts.paced("Oui. " * 30)
 
 
 def test_piper_by_default(toml):
     toml('language = "fr"\n')
     s = config.load()
-    assert not tts.pocket_used(s) and tts.first_piece(None) == 90
+    assert not tts.pocket_used(s) and tts.pieces("Oui. " * 30, None) == tts.sentences("Oui. " * 30)
     toml('language = "fr"\n[repo_voices.api]\nprovider = "pocket"\n')
     assert tts.pocket_used(config.load())
 
@@ -111,3 +111,19 @@ def test_project_phrases_are_rendered_ahead(toml, monkeypatch):
     assert ("Tu es en ligne avec lemon stand, main.", None) in said
     assert ("Je vous passe lemon stand, main. Ne quittez pas.", tts.operator_voice()) in said
     assert ("Tu as 2 questions en attente.", None) in said
+
+
+def test_paced_pieces_start_short_then_follow_sentences():
+    reply = ("C'est fait : le dossier leboncoin-scrapping existe dans le partage, avec le script et son README. "
+             "J'ai lancé les tests, ils passent tous, et j'ai poussé la branche main sur le serveur. "
+             "Tu veux que j'ouvre une pull request maintenant ?")
+    parts = tts.paced(reply)
+    assert " ".join(parts) == " ".join(reply.split())  # nothing lost or changed
+    assert parts == ["C'est fait : le dossier", "leboncoin-scrapping existe dans le partage, avec le script et son README.",
+                     "J'ai lancé les tests, ils passent tous, et j'ai poussé la branche main sur le serveur.",
+                     "Tu veux que j'ouvre une pull request maintenant ?"]
+    assert tts.paced("Au revoir, Théo !") == ["Au revoir, Théo !"]
+    assert tts.paced("Oui, Théo, ça va, je vous entends bien. Le test est réussi.") == [
+        "Oui, Théo, ça va, je vous entends bien.", "Le test est réussi."]
+    long = "Il reste " + ", ".join(f"le point numéro {i}" for i in range(12)) + "."
+    assert all(len(p) <= 140 for p in tts.paced(long)[1:])

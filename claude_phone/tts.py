@@ -225,10 +225,9 @@ def pocket_used(s: config.Settings) -> bool:
                         *(v.get("provider") for v in s.repo_voices.values() if isinstance(v, dict))}
 
 
-def first_piece(repo: str | None) -> int:
-    """Longest first sentence piece: the caller waits for it. Pocket renders about as fast as it speaks, so its
-    first piece is kept shorter than Piper's."""
-    return 50 if voice_for(repo)[0] == "pocket" else 90
+def pieces(text: str, repo: str | None) -> list[str]:
+    """Speech cut into the pieces rendered one ahead of the one playing, for the repo's voice."""
+    return paced(text) if voice_for(repo)[0] == "pocket" else sentences(text)
 
 
 def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | None = None) -> str:
@@ -427,6 +426,40 @@ def sentences(text: str, first_max: int = 90) -> list[str]:
             out[-1] = f"{out[-1]} {p}"
         else:
             out.append(p)
+    return out
+
+
+_ENDS = (re.compile(r"[.!?…;:](?=\s)"), re.compile(r",(?=\s)"))
+
+
+def paced(text: str, first: int = 40, longest: int = 140) -> list[str]:
+    """Pieces for a voice that renders barely faster than it speaks (Pocket: ~1.25x on 4 cores). The first is short
+    (a sentence end that fits, else a comma, else between words), so the caller hears it ~2 s after the reply. The
+    rest are whole sentences: they render back to back while the first ones play (Daemon.speak), so the lead grows,
+    and only sentences over `longest` characters are cut, at commas."""
+    text = " ".join(text.split())
+    if len(text) <= first + 12:  # a few words over beats a tail of two words
+        return [text] if text else []
+    head = text[:first + 1]
+    cut = -1
+    for rx in _ENDS:
+        ends = [m.end() for m in rx.finditer(head) if m.end() >= first * 0.4]
+        if ends:
+            cut = ends[-1]
+            break
+    if cut < 0:
+        cut = head.rfind(" ")
+        if cut <= 0:
+            cut = first
+    out = [text[:cut].strip()]
+    for part in sentences(text[cut:].strip(), first_max=10**6):
+        while len(part) > longest:
+            commas = [m.end() for m in _ENDS[1].finditer(part[:longest]) if m.end() >= 30]
+            if not commas:
+                break
+            out.append(part[:commas[-1]].strip())
+            part = part[commas[-1]:].strip()
+        out.append(part)
     return out
 
 

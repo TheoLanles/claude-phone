@@ -522,17 +522,26 @@ class Controller:
     async def speak(self, call: Call, text: str, repo: str | None) -> None:
         """Say text one sentence at a time, rendering the next while the current one plays: the caller hears the
         first words after ~1-2 s instead of after the whole reply has been synthesised."""
-        parts = tts.sentences(text, first_max=tts.first_piece(repo))
-        upcoming = asyncio.create_task(tts.render_async(parts[0], repo))
+        # Every piece renders back to back while the earlier ones play: a voice barely faster than speech (Pocket)
+        # builds up a lead this way, instead of having only the length of the piece playing to render the next.
+        parts = tts.pieces(text, repo)
+        ready: asyncio.Queue = asyncio.Queue()
+
+        async def render_all() -> None:
+            for p in parts:
+                await ready.put(await tts.render_async(p, repo))
+        renderer = asyncio.create_task(render_all())
         try:
-            for i in range(len(parts)):
-                media = await upcoming
-                if i + 1 < len(parts):
-                    upcoming = asyncio.create_task(tts.render_async(parts[i + 1], repo))
-                await call.play(media)
+            for _ in parts:
+                get = asyncio.create_task(ready.get())
+                await asyncio.wait({get, renderer}, return_when=asyncio.FIRST_COMPLETED)
+                if not get.done() and renderer.exception() is not None:  # it failed before this piece
+                    get.cancel()
+                    raise renderer.exception()
+                await call.play(await get)
         finally:
-            if not upcoming.done():
-                upcoming.cancel()
+            if not renderer.done():
+                renderer.cancel()
 
     async def settle(self, call: Call) -> None:
         """Right after the answer: silence for as long as the call lasts (see Call.silence), then a moment
