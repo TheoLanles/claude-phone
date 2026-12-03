@@ -600,7 +600,8 @@ def cmd_whisper(a) -> None:
 VOICE_KEYS = {"claude": ("tts_provider", "piper_voice"), "operator": ("operator_provider", "operator_voice"),
               "secretaire": ("operator_provider", "operator_voice"), "whisper": ("whisper_provider", "whisper_voice")}
 POCKET_VOICES = ("estelle (French), alba, marius, javert, jean, fantine, cosette, eponine, azelma, anna, vera, "
-                 "charles, paul, george, mary, jane, michael, eve, or an audio file to clone (/path/voice.wav)")
+                 "charles, paul, george, mary, jane, michael, eve; an audio file to clone (/path/voice.wav) needs "
+                 "the terms accepted at huggingface.co/kyutai/pocket-tts and `hf auth login`")
 
 
 def _voice_of(s, who: str) -> tuple[str, str]:

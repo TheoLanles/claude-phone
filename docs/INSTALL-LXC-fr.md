@@ -194,8 +194,10 @@ sur le processeur. `phone voice claude pocket` l'installe dans
 `~/.claude-phone/pocket-tts` (PyTorch pour CPU, ~1,2 Go, plus ~0,9 Go de modèles), puis lance le service
 `pocket`, qui garde le modèle chargé (~1 Go de RAM).
 
-- En français, la voix est `estelle`. On peut aussi donner un fichier audio de quelques secondes à imiter :
-  `phone voice claude pocket /chemin/voix.wav`.
+- En français, la voix est `estelle` ; les autres voix du catalogue (`marius`, `alba`…) marchent aussi avec le
+  modèle français. Imiter une voix depuis un fichier audio (`phone voice claude pocket /chemin/voix.wav`) demande
+  d'accepter les conditions sur [huggingface.co/kyutai/pocket-tts](https://huggingface.co/kyutai/pocket-tts), puis
+  `~/.claude-phone/pocket-tts/bin/hf auth login` sur le LXC et `phone restart pocket`.
 - Sur 4 cœurs, la voix se génère environ 1,2 fois plus vite qu'elle ne se parle : la première phrase arrive
   au bout de 2 à 3 s, la suite se prépare pendant qu'elle est lue. Piper reste plus rapide.
 - Si le service ne répond pas, Piper prend le relais, phrase par phrase : un appel n'est jamais muet.

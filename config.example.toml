@@ -20,7 +20,7 @@ whisper_threads = 4      # about the number of cores given to the container
 # Text to speech (Piper, local, free). Voices download on first use; list: https://huggingface.co/rhasspy/piper-voices
 # With language = "fr" the voices default to fr_FR-upmc-medium:pierre (Claude) and fr_FR-siwis-medium (operator).
 tts_provider = "piper"  # or "pocket" (Kyutai Pocket TTS, `phone voice claude pocket`), "elevenlabs" (ELEVENLABS_API_KEY or `elevenlabs` in ~/.claude-phone/secrets.json)
-# pocket_voice = "alba"                      # French: "estelle"; or a .wav to clone. pocket_language follows language
+# pocket_voice = "alba"                      # French: "estelle"; or a .wav to clone (accept the terms at huggingface.co/kyutai/pocket-tts first). pocket_language follows language
 # piper_voice = "en_GB-alan-medium"          # French: "fr_FR-upmc-medium:pierre" or ":jessica", "fr_FR-tom-medium", "fr_FR-siwis-medium"
 operator_provider = "piper"                  # dial 0
 # operator_voice = "en_GB-jenny_dioco-medium"
