@@ -507,7 +507,7 @@ class Controller:
     async def speak(self, call: Call, text: str, repo: str | None) -> None:
         """Say text one sentence at a time, rendering the next while the current one plays: the caller hears the
         first words after ~1-2 s instead of after the whole reply has been synthesised."""
-        parts = tts.sentences(text)
+        parts = tts.sentences(text, first_max=tts.first_piece(repo))
         upcoming = asyncio.create_task(tts.render_async(parts[0], repo))
         try:
             for i in range(len(parts)):

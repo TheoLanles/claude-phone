@@ -79,8 +79,12 @@ class Settings:
     answer_settle: float = 0.7  # seconds of silence after the answer, or the phone cuts the first words
     codecs: str = "g722,ulaw,alaw"  # desk phones' codecs, in order; "opus" needs codec_opus (scripts/build-asterisk.sh)
     callerid_max: int = 17  # T31P shows 17 chars before scrolling (tested 2026-10-09)
-    tts_provider: str = "piper"
+    tts_provider: str = "piper"  # or "pocket" (Kyutai Pocket TTS: `phone voice claude pocket`), "elevenlabs"
     piper_voice: str = "en_GB-alan-medium"
+    # Pocket TTS: a model per language (english, french, ...) and a built-in voice name or an audio file to clone.
+    pocket_language: str = "english"
+    pocket_voice: str = "alba"
+    pocket_port: int = 8912
     # Yealink Push XML: summaries of calls and meetings on the desk phone's screen. The phone must list lan_ip
     # as its Push XML Server. desk_ip: empty means the address the phone registered from.
     screen_push: bool = False
@@ -131,6 +135,10 @@ class Settings:
     def whisper_url(self) -> str:
         return f"http://127.0.0.1:{self.whisper_port}"
 
+    @property
+    def pocket_url(self) -> str:
+        return f"http://127.0.0.1:{self.pocket_port}"
+
 
 LANGUAGES = ("en", "fr")
 # Defaults that follow `language`, for keys config.toml leaves out.
@@ -141,6 +149,8 @@ LANGUAGE_DEFAULTS = {
         "whisper_voice": "fr_FR-siwis-low",
         "whisper_text": "Psst. Tu as une réunion.",
         "whisper_language": "fr",
+        "pocket_language": "french",
+        "pocket_voice": "estelle",
     },
 }
 

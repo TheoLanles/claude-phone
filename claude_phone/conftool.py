@@ -15,7 +15,9 @@ from . import config
 # What a change needs before it takes effect.
 ASTERISK_KEYS = {"codecs", "desk_ext", "softphone_ext", "lan_ip", "lan_cidr", "ari_port", "language", "owner_name"}
 WHISPER_KEYS = {"whisper_model", "whisper_threads", "whisper_language", "whisper_beam", "whisper_port"}
-HIDDEN = {"elevenlabs_key"}  # never printed
+POCKET_KEYS = {"tts_provider", "operator_provider", "whisper_provider", "repo_voices", "pocket_language",
+               "pocket_voice", "pocket_port"}
+HIDDEN ={"elevenlabs_key"}  # never printed
 
 
 def types() -> dict[str, type]:

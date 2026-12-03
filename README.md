@@ -59,6 +59,7 @@ Le matériel testé est le Grandstream (poste 200) et Linphone. La configuration
 | `whisper_model`, `whisper_beam` | précision et vitesse de la transcription (`ggml-base-q8_0.bin` + beam 5 : ~1,7 s par phrase sur 4 cœurs) |
 | `whisper_words`, `[corrections]` | mots à faire connaître à whisper, et corrections « entendu = voulu » |
 | `piper_voice`, `operator_voice` | voix de Claude et de la Secrétaire (Piper, `modèle:locuteur`) |
+| `tts_provider = "pocket"`, `pocket_voice` | voix de Claude par Pocket TTS de Kyutai (`estelle` en français) |
 | `live_calls`, `live_silence`, `live_patience` | conversation en direct |
 | `codecs` | `g722,ulaw,alaw` par défaut, ou `opus` |
 | `answer_settle` | pause après le décroché, pour ne pas couper le début |
@@ -85,6 +86,7 @@ phone restart [daemon]        # redémarrer un service, ou tous
 phone codec g722              # ou opus, ulaw… ; sans argument : le codec actuel
 phone whisper base-q8_0       # modèle de transcription (small-q8_0 : plus précis, plus lent) ; --beam 5
 phone voice claude fr_FR-upmc-medium:pierre   # voix de Claude (ou operator, whisper)
+phone voice claude pocket     # Pocket TTS de Kyutai (installé au 1er usage, ~1,2 Go) ; phone voice claude piper : retour à Pierre
 phone config show [mot]       # tous les réglages, * = changés dans config.toml
 phone config set live_patience 6
 phone config unset codecs     # retour au défaut

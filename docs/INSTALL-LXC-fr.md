@@ -136,6 +136,7 @@ groupé par thème. Les réglages se changent sans éditer de fichier et s'appli
 phone codec opus            # ou g722 (défaut), ulaw…  ; sans argument : le codec actuel
 phone whisper small-q8_0    # change de modèle (téléchargé si besoin) ; phone whisper --beam 5
 phone voice claude fr_FR-upmc-medium:pierre
+phone voice claude pocket   # Pocket TTS (voir plus bas) ; phone voice claude piper pour revenir à Piper
 phone config show whisper   # réglages contenant « whisper » (* = changés dans config.toml)
 phone config set live_patience 6
 phone config unset codecs   # retour au défaut
@@ -185,3 +186,17 @@ Côté Windows : partage le dossier (Propriétés → Partage), avec un compte q
 - **Transcription lente** : prends un modèle plus petit (`ggml-base-q5_1.bin`, voir l'étape 4), puis
   `phone install-services` (qui redémarre whisper si sa ligne de commande a changé).
 - **« I couldn't reach that tab »** : la session n'a pas été lancée dans tmux, ou le panneau a été fermé.
+
+## Voix Pocket TTS (optionnelle)
+
+[Pocket TTS](https://github.com/kyutai-labs/pocket-tts) (Kyutai) est une autre voix locale et gratuite, qui tourne
+sur le processeur. `phone voice claude pocket` l'installe dans
+`~/.claude-phone/pocket-tts` (PyTorch pour CPU, ~1,2 Go, plus ~0,9 Go de modèles), puis lance le service
+`pocket`, qui garde le modèle chargé (~1 Go de RAM).
+
+- En français, la voix est `estelle`. On peut aussi donner un fichier audio de quelques secondes à imiter :
+  `phone voice claude pocket /chemin/voix.wav`.
+- Sur 4 cœurs, la voix se génère environ 1,2 fois plus vite qu'elle ne se parle : la première phrase arrive
+  au bout de 2 à 3 s, la suite se prépare pendant qu'elle est lue. Piper reste plus rapide.
+- Si le service ne répond pas, Piper prend le relais, phrase par phrase : un appel n'est jamais muet.
+- `phone voice claude piper` revient à Pierre et arrête le service. `phone logs pocket` montre son journal.

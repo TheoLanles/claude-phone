@@ -58,8 +58,12 @@ FIXES = {
 def pronounce(text: str, model: str) -> str:
     for pattern, repl in FIXES.get(model[:2], []):
         text = pattern.sub(repl, text)
-    # The owner's name as config.toml spells it, accents included: Claude may write "Theo" for "Théo", and
-    # espeak reads an unaccented "Theo" as English ("thee-oh").
+    return owner_spelling(text)
+
+
+def owner_spelling(text: str) -> str:
+    """The owner's name as config.toml spells it, accents included: Claude may write "Theo" for "Théo", and
+    voices read an unaccented "Theo" as English ("thee-oh")."""
     name = config.load().owner_name
     if config.plain(name) != name:
         text = re.sub(rf"\b{re.escape(config.plain(name))}\b", name, text, flags=re.I)
@@ -146,7 +150,66 @@ def _write_wav(path: Path, pcm: bytes, rate: int) -> None:
         w.writeframes(pcm)
 
 
-PROVIDERS: dict[str, Provider] = {p.name: p for p in (Piper(), Say(), ElevenLabs(), ElevenLabsV3())}
+def pocket_voice(voice: str | None, s: config.Settings) -> str:
+    """The Pocket TTS voice to use: a built-in name (estelle, alba...) or an audio file to clone. A Piper voice name
+    (operator_voice left from Piper) means the default pocket_voice."""
+    if not voice or PIPER_NAME.match(voice.partition(":")[0]):
+        return s.pocket_voice
+    return voice
+
+
+def _multipart(fields: dict[str, str], files: dict[str, Path]) -> tuple[bytes, str]:
+    boundary = "cphone" + hashlib.sha256(json.dumps(sorted(fields.items())).encode()).hexdigest()[:24]
+    out = b""
+    for k, v in fields.items():
+        out += (f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n').encode()
+    for k, p in files.items():
+        out += (f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{p.name}"\r\n'
+                f"Content-Type: application/octet-stream\r\n\r\n").encode() + p.read_bytes() + b"\r\n"
+    return out + f"--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+class Pocket(Provider):
+    """Kyutai Pocket TTS (https://github.com/kyutai-labs/pocket-tts): a resident server (`pocket` service) on CPU,
+    about 1.2x faster than real time in French on 4 cores. Its model stays loaded; the voice it was started with
+    (pocket_voice) is precomputed, other voices are encoded on first use."""
+    name = "pocket"
+
+    def render(self, text: str, voice: str | None, out_wav: Path) -> None:
+        s = config.load()
+        voice = pocket_voice(voice, s)
+        fields, files = {"text": owner_spelling(text)}, {}
+        if voice != s.pocket_voice:
+            path = Path(voice).expanduser()
+            if path.is_file():
+                files["voice_wav"] = path
+            else:
+                fields["voice_url"] = voice
+        body, ctype = _multipart(fields, files)
+        req = urllib.request.Request(f"{s.pocket_url}/tts", data=body, headers={"Content-Type": ctype})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            audio = r.read()
+        with tempfile.TemporaryDirectory() as td:
+            raw = Path(td) / "p.wav"
+            raw.write_bytes(audio)
+            _to_wav16(raw, out_wav)
+
+
+def pocket_ready(timeout: float = 0) -> bool:
+    """Whether the Pocket TTS server answers, waiting up to timeout seconds (it loads its model at start)."""
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            with urllib.request.urlopen(f"{config.load().pocket_url}/health", timeout=3):
+                return True
+        except Exception:
+            if time.monotonic() >= end:
+                return False
+            time.sleep(1)
+
+
+PROVIDERS: dict[str, Provider] = {p.name: p for p in (Piper(), Say(), ElevenLabs(), ElevenLabsV3(), Pocket())}
 LOCAL = ("piper", "say")
 
 
@@ -156,14 +219,30 @@ def voice_for(repo: str | None) -> tuple[str, str | None]:
     return rv.get("provider", s.tts_provider), rv.get("voice")
 
 
+def pocket_used(s: config.Settings) -> bool:
+    """Whether any voice is Pocket TTS, so its server must run."""
+    return "pocket" in {s.tts_provider, s.operator_provider, s.whisper_provider,
+                        *(v.get("provider") for v in s.repo_voices.values() if isinstance(v, dict))}
+
+
+def first_piece(repo: str | None) -> int:
+    """Longest first sentence piece: the caller waits for it. Pocket renders about as fast as it speaks, so its
+    first piece is kept shorter than Piper's."""
+    return 50 if voice_for(repo)[0] == "pocket" else 90
+
+
 def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | None = None) -> str:
     """Render (or reuse) speech for text. Returns the Asterisk media URI ('sound:/abs/path' without extension).
     `voice` is (provider, voice) and overrides the repo's voice."""
     provider, voice = voice or voice_for(repo)
-    if not voice:  # name the default voice in the cache key, so changing it in config isn't masked by old speech
-        s = config.load()
+    asked = voice
+    s = config.load()
+    extra: list = []
+    if provider == "pocket":
+        voice, extra = pocket_voice(voice, s), [s.pocket_language]
+    elif not voice:  # name the default voice in the cache key, so changing it in config isn't masked by old speech
         voice = s.piper_voice if provider in LOCAL else s.elevenlabs_voice_id
-    parts = [provider, voice, text] + ([PRONUNCIATION] if provider in LOCAL else [])
+    parts = [provider, voice, text] + ([PRONUNCIATION] if provider in LOCAL else []) + extra
     key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
     base = config.SOUNDS / "tts" / key
     out = base.with_suffix(".wav16")
@@ -174,10 +253,15 @@ def render(text: str, repo: str | None = None, voice: tuple[str, str | None] | N
         tmp = base.with_suffix(".tmp.wav")
         try:
             PROVIDERS[provider].render(text, voice, tmp)
-        except Exception:
+        except Exception as e:
             if provider in LOCAL:
                 raise
-            PROVIDERS["piper"].render(text, None, tmp)  # never leave a call silent
+            from . import log
+            log.get("tts").warning("%s failed (%s): Piper reads this one", provider, e)
+            tmp.unlink(missing_ok=True)
+            # Never leave a call silent, and keep Piper's speech under Piper's own key: the next call tries again.
+            piper = asked if asked and PIPER_NAME.match(asked.partition(":")[0]) else None
+            return render(text, voice=("piper", piper))
         tmp.rename(out)
     return f"sound:{base}"
 
@@ -397,6 +481,8 @@ def prerender() -> int:
     from . import hold
     beep()
     hold.render()
+    if pocket_used(config.load()):
+        pocket_ready(timeout=90)  # it loads its model as the daemon starts; else these would all be Piper's
     n = 0
     for v in OPERATOR.values():
         if "{" not in v:

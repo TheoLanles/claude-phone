@@ -118,8 +118,67 @@ SERVICES = {
     "whisper": lambda s: [whisper_server(), "-m", str(model_path()), "--host", "127.0.0.1",
                           "--port", str(s.whisper_port), "-t", str(s.whisper_threads), "--no-timestamps",
                           "-l", s.whisper_language] + (["-bs", str(s.whisper_beam)] if s.whisper_beam > 1 else []),
+    "pocket": lambda s: [str(pocket_bin()), "serve", "--host", "127.0.0.1", "--port", str(s.pocket_port),
+                         "--language", s.pocket_language, "--default-voice", s.pocket_voice],
     "daemon": lambda s: py_argv("daemon"),
 }
+
+# --- Pocket TTS: its own venv (PyTorch is ~1 GB), and a service only while a voice uses it ---
+
+POCKET_VENV = config.HOME / "pocket-tts"
+
+
+def pocket_bin() -> Path:
+    return POCKET_VENV / "bin" / "pocket-tts"
+
+
+def ensure_pocket() -> None:
+    if pocket_bin().exists():
+        return
+    print("installing Pocket TTS in", POCKET_VENV, "(PyTorch for CPU, ~1.2 GB, a few minutes) ...", flush=True)
+    pip = [str(POCKET_VENV / "bin" / "python"), "-m", "pip", "install", "-q"]
+    try:
+        subprocess.run([sys.executable, "-m", "venv", str(POCKET_VENV)], check=True)
+        subprocess.run(pip + ["--index-url", "https://download.pytorch.org/whl/cpu", "torch"], check=True)
+        subprocess.run(pip + ["pocket-tts"], check=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        shutil.rmtree(POCKET_VENV, ignore_errors=True)
+        raise SystemExit(f"Pocket TTS install failed: {e}")
+
+
+def services(s=None) -> list[str]:
+    """The services to run: pocket only while a voice uses it."""
+    s = s or config.load()
+    return [n for n in SERVICES if n != "pocket" or (tts.pocket_used(s) and pocket_bin().exists())]
+
+
+def sync_pocket() -> None:
+    """Start, restart or stop the Pocket TTS service to match the settings."""
+    s = config.load()
+    want = tts.pocket_used(s)
+    if want:
+        ensure_pocket()
+    if _no_systemd() is None and (want or _managed("pocket")):
+        if want:
+            write_unit("pocket", SERVICES["pocket"](s))
+            _systemctl("daemon-reload")
+            r = _systemctl("enable", "--now", _unit("pocket"))
+            r = _systemctl("restart", _unit("pocket")) if r.returncode == 0 else r
+            print(f"pocket: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+        else:
+            _systemctl("disable", "--now", _unit("pocket"))
+            _unit_file("pocket").unlink(missing_ok=True)
+            _systemctl("daemon-reload")
+            print("pocket: stopped (no voice uses it)")
+    elif want:
+        _stop("pocket")
+        _spawn("pocket", SERVICES["pocket"](s))
+    elif _pid("pocket"):
+        _stop("pocket")
+    if want:
+        print("pocket: loading the model ...", flush=True)
+        print("pocket: ready" if tts.pocket_ready(timeout=180) else
+              f"pocket: not answering yet (phone logs pocket); Piper speaks meanwhile")
 
 
 # --- systemd user units (no root once lingering is on: `sudo loginctl enable-linger $USER`) ---
@@ -159,7 +218,8 @@ def _quote(arg: str) -> str:
 def write_unit(name: str, argv: list[str]) -> None:
     UNITS.mkdir(parents=True, exist_ok=True)
     out = config.LOGS / f"{name}.out"
-    after = {"daemon": "claude-phone-asterisk.service claude-phone-whisper.service"}.get(name, "")
+    after = {"daemon": "claude-phone-asterisk.service claude-phone-whisper.service claude-phone-pocket.service"
+             }.get(name, "")
     path = os.pathsep.join([str(Path(sys.executable).parent), "/usr/local/bin", "/usr/bin", "/bin",
                             "/usr/local/sbin", "/usr/sbin", "/sbin"])
     _unit_file(name).write_text(f"""[Unit]
@@ -197,15 +257,21 @@ def cmd_install_services(a) -> None:
     s = config.load()
     render_asterisk_config()
     ensure_model()
+    if tts.pocket_used(s):
+        ensure_pocket()
+    names = services(s)
+    if "pocket" not in names and _managed("pocket"):
+        _systemctl("disable", "--now", _unit("pocket"))
+        _unit_file("pocket").unlink(missing_ok=True)
     changed = set()
-    for n in SERVICES:
+    for n in names:
         _stop(n)  # anything started by hand
         before = _unit_file(n).read_text() if _managed(n) else None
         write_unit(n, SERVICES[n](s))
         if before is not None and before != _unit_file(n).read_text():
             changed.add(n)
     _systemctl("daemon-reload")
-    for n in SERVICES:
+    for n in names:
         r = _systemctl("enable", "--now", _unit(n))
         if r.returncode == 0 and n in changed:  # `enable --now` leaves a running service on its old command line
             r = _systemctl("restart", _unit(n))
@@ -226,7 +292,7 @@ def cmd_up(a) -> None:
     s = config.load()
     render_asterisk_config()
     ensure_model()
-    names = [a.only] if a.only else list(SERVICES)
+    names = [a.only] if a.only else services(s)
     for n in names:
         if _managed(n):
             r = _systemctl("start", _unit(n))
@@ -240,7 +306,7 @@ def cmd_up(a) -> None:
 
 
 def cmd_down(a) -> None:
-    names = [a.only] if a.only else list(reversed(list(SERVICES)))
+    names = [a.only] if a.only else list(reversed(services()))
     for n in names:
         if _managed(n):
             _systemctl("stop", _unit(n))
@@ -250,7 +316,7 @@ def cmd_down(a) -> None:
 
 
 def cmd_restart(a) -> None:
-    names = [a.only] if a.only else list(SERVICES)
+    names = [a.only] if a.only else services()
     if all(_managed(n) for n in names):
         render_asterisk_config()
         for n in names:
@@ -265,7 +331,7 @@ def cmd_status(a) -> None:
     w = config.ip_warning()
     if w:
         print("WARNING:", w)
-    for n in SERVICES:
+    for n in services():
         pid = _agent_pid(n) if _managed(n) else _pid(n)
         how = " (systemd)" if _managed(n) else ""
         print(f"{n:9} {'running pid ' + str(pid) if pid else 'stopped'}{how}")
@@ -441,6 +507,8 @@ def apply_changes(keys: set[str]) -> None:
             _systemctl("daemon-reload")
             r = _systemctl("restart", _unit("whisper"))
             print(f"whisper: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+    if keys & conftool.POCKET_KEYS:
+        sync_pocket()
     if _managed("daemon"):
         r = _systemctl("restart", _unit("daemon"))
         print(f"daemon: {'restarted' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
@@ -462,7 +530,7 @@ def cmd_config(a) -> None:
     if a.action in (None, "apply"):
         render_asterisk_config()
         if a.action == "apply":
-            apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS)
+            apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS | conftool.POCKET_KEYS)
         return
     if a.action == "show":
         s, mine = config.load(), conftool.explicit()
@@ -490,7 +558,7 @@ def cmd_config(a) -> None:
     elif a.action == "edit":
         editor = os.environ.get("EDITOR") or shutil.which("nano") or "vi"
         subprocess.call([editor, str(config.CONFIG_FILE)])
-        apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS)
+        apply_changes(conftool.ASTERISK_KEYS | conftool.WHISPER_KEYS | conftool.POCKET_KEYS)
     elif a.action == "path":
         print(config.CONFIG_FILE)
 
@@ -527,28 +595,66 @@ def cmd_whisper(a) -> None:
     _set(pairs)
 
 
+# who -> (provider setting, voice setting). Claude's Piper and Pocket voices are kept apart, so switching back
+# and forth keeps both.
+VOICE_KEYS = {"claude": ("tts_provider", "piper_voice"), "operator": ("operator_provider", "operator_voice"),
+              "secretaire": ("operator_provider", "operator_voice"), "whisper": ("whisper_provider", "whisper_voice")}
+POCKET_VOICES = ("estelle (French), alba, marius, javert, jean, fantine, cosette, eponine, azelma, anna, vera, "
+                 "charles, paul, george, mary, jane, michael, eve, or an audio file to clone (/path/voice.wav)")
+
+
+def _voice_of(s, who: str) -> tuple[str, str]:
+    pk, vk = VOICE_KEYS[who]
+    provider = getattr(s, pk)
+    if provider == "pocket":
+        return provider, tts.pocket_voice(None if who == "claude" else getattr(s, vk), s)
+    return provider, getattr(s, vk)
+
+
 def cmd_voice(a) -> None:
-    keys = {"claude": "piper_voice", "operator": "operator_voice", "secretaire": "operator_voice",
-            "whisper": "whisper_voice"}
     s = config.load()
     if not a.who:
-        for who, k in (("claude", "piper_voice"), ("operator", "operator_voice"), ("whisper", "whisper_voice")):
-            print(f"{who:9} {getattr(s, k)}")
-        print("e.g. phone voice claude fr_FR-upmc-medium:pierre   (voices: huggingface.co/rhasspy/piper-voices)")
+        for who in ("claude", "operator", "whisper"):
+            provider, voice = _voice_of(s, who)
+            print(f"{who:9} {provider:7} {voice}")
+        print("\nphone voice claude pocket [VOICE]   Kyutai Pocket TTS (installed on first use, ~1.2 GB)\n"
+              f"   voices: {POCKET_VOICES}\n"
+              "phone voice claude piper [VOICE]    Piper, e.g. fr_FR-upmc-medium:pierre "
+              "(huggingface.co/rhasspy/piper-voices)\n"
+              "same for operator and whisper")
         return
-    if a.who not in keys:
+    if a.who not in VOICE_KEYS:
         raise SystemExit("who: claude, operator or whisper")
-    if not a.voice:
-        print(getattr(s, keys[a.who]))
+    args = [x for x in (a.voice, a.name) if x]
+    provider = args.pop(0) if args and args[0] in ("piper", "pocket") else None
+    voice = args[0] if args else None
+    if not provider and not voice:
+        print(" ".join(_voice_of(s, a.who)))
         return
-    _set({keys[a.who]: a.voice})
-    print(tts.render("Voilà ma nouvelle voix." if s.language == "fr" else "This is my new voice."))
+    pk, vk = VOICE_KEYS[a.who]
+    if not provider:  # a bare voice name: Piper's look like fr_FR-siwis-medium, anything else stays with the provider
+        provider = "piper" if tts.PIPER_NAME.match(voice.partition(":")[0]) else getattr(s, pk)
+        if provider not in ("piper", "pocket"):
+            provider = "piper"
+    if provider == "pocket":
+        ensure_pocket()
+    pairs = {pk: provider}
+    if voice:
+        pairs["pocket_voice" if provider == "pocket" and a.who == "claude" else vk] = voice
+    _set(pairs, apply=False)
+    if provider == "piper" and not voice and a.who != "claude" and not tts.PIPER_NAME.match(
+            str(getattr(s, vk)).partition(":")[0]):
+        conftool.unset_key(vk)  # a Pocket voice left in operator_voice: back to the language's Piper voice
+    apply_changes(set(pairs))
+    s = config.load()
+    who_voice = tts.voice_for(None) if a.who == "claude" else (getattr(s, pk), getattr(s, vk))
+    print(tts.render("Voilà ma nouvelle voix." if s.language == "fr" else "This is my new voice.", voice=who_voice))
 
 
 def cmd_logs(a) -> None:
     logs = config.HOME / "logs"
     files = {"daemon": logs / "phone.log", "asterisk": logs / "asterisk" / "messages.log",
-             "whisper": logs / "whisper.out"}
+             "whisper": logs / "whisper.out", "pocket": logs / "pocket.out"}
     if a.service == "whisper" and _managed("whisper"):
         os.execvp("journalctl", ["journalctl", "--user", "-u", _unit("whisper"), "-n", str(a.lines)]
                   + (["-f"] if a.follow else ["--no-pager"]))
@@ -595,7 +701,7 @@ Ligne téléphonique entre toi et tes sessions Claude Code.
 
 Services
   status                       état des services, du téléphone et des postes
-  up | down | restart [svc]    démarrer, arrêter, redémarrer (asterisk, whisper, daemon)
+  up | down | restart [svc]    démarrer, arrêter, redémarrer (asterisk, whisper, pocket, daemon)
   install-services             installer/mettre à jour les services systemd
   logs [svc] [-f]              journaux (daemon par défaut ; -f pour suivre)
 
@@ -605,7 +711,7 @@ Réglages
   config edit                  ouvrir config.toml dans l'éditeur, puis appliquer
   codec [g722|opus|ulaw|…]     codec imposé au téléphone (sans argument : l'actuel)
   whisper [modèle] [--beam N]  modèle de reconnaissance vocale (base-q8_0, small-q8_0, …)
-  voice [claude|operator|whisper] [VOIX]   voix Piper
+  voice [claude|operator|whisper] [piper|pocket] [VOIX]   voix (Piper, ou Pocket TTS de Kyutai)
   hold-music --file F | --volume -30 | --reset   musique d'attente (volume en LUFS, défaut -27)
 
 Partages SMB (dossiers sur d'autres machines, pour Claude)
@@ -634,7 +740,7 @@ A phone line between you and your Claude Code sessions.
 
 Services:  status, up|down|restart [svc], install-services, logs [svc] [-f]
 Settings:  config show|get|set|unset|edit, codec [g722|opus|...], whisper [model] [--beam N],
-           voice [claude|operator|whisper] [VOICE], hold-music
+           voice [claude|operator|whisper] [piper|pocket] [VOICE], hold-music
 SMB:       smb add NAME //server/share[/folder] -u USER, smb list|test|rm|ls|pull|push
 Sessions:  list, attach [session], vm, say TEXT, safe-code CODE
 Other:     link, secret sip|ari, push, lights, meetings, meeting-test
@@ -678,9 +784,10 @@ def main() -> None:
     sp.add_argument("model", nargs="?")
     sp.add_argument("--beam", type=int)
     sp.add_argument("--threads", type=int)
-    sp = add("voice", cmd_voice, hidden)
+    sp = add("voice", cmd_voice, hidden, description="phone voice [claude|operator|whisper] [piper|pocket] [VOICE]")
     sp.add_argument("who", nargs="?")
     sp.add_argument("voice", nargs="?")
+    sp.add_argument("name", nargs="?")
     sp = add("hold-music", cmd_hold_music, hidden)
     sp.add_argument("prompt", nargs="?")
     sp.add_argument("--seconds", type=int, default=60)
