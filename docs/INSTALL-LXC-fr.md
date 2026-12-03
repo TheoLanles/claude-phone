@@ -202,3 +202,27 @@ sur le processeur. `phone voice claude pocket` l'installe dans
   au bout de 2 à 3 s, la suite se prépare pendant qu'elle est lue. Piper reste plus rapide.
 - Si le service ne répond pas, Piper prend le relais, phrase par phrase : un appel n'est jamais muet.
 - `phone voice claude piper` revient à Pierre et arrête le service. `phone logs pocket` montre son journal.
+
+## Softphone sur le portable (201)
+
+Le 201 est un second poste à toi : une appli SIP sur le portable. Claude rappelle le poste d'où tu l'as appelé
+(201 depuis le portable, 200 depuis le bureau) ; si ce poste n'est pas connecté, il sonne l'autre.
+
+1. Installer une appli SIP gratuite : **Linphone** (Android, iOS) ou **Zoiper**.
+2. Le mot de passe SIP (le même pour le 200 et le 201) : `phone secret sip` sur le LXC.
+3. Ajouter un compte SIP (dans Linphone : « Utiliser un compte SIP ») :
+   - nom d'utilisateur : `201`
+   - mot de passe : celui de `phone secret sip`
+   - domaine / serveur : `192.168.1.23` (port 5060)
+   - transport : **UDP**
+4. Codecs : garder **G722** et **PCMU** (G711), désactiver les autres (Opus compris).
+5. `phone status` doit lister `201` parmi les contacts.
+
+À savoir :
+
+- Asterisk n'accepte que le réseau local (`lan_cidr`) : le 201 marche sur le Wi-Fi de la maison. Ailleurs, il
+  se déconnecte et Claude appelle le 200 (ou laisse un message).
+- Android : autoriser l'appli à tourner en arrière-plan (pas d'optimisation de batterie), sinon elle se
+  déconnecte et ne sonne plus. iOS coupe les applis en arrière-plan : le 201 n'y sonne que si l'appli est ouverte.
+- `*70` active ou désactive « ne pas déranger », du 200 comme du 201.
+

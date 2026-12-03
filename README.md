@@ -29,9 +29,14 @@ Ta voix ne quitte jamais la machine.
 | 500 | messagerie |
 | 7233 | jeu du coffre-fort (S-A-F-E) |
 | 600 / 601 | test d'écho / tonalité 1 kHz |
-| 200 / 201 | poste de bureau / Linphone |
+| *70 | ne pas déranger, activer / désactiver : les appels de Claude vont en messagerie, sans notification |
+| 200 / 201 | poste de bureau / softphone (portable) |
 
 Pendant un enregistrement, `#` termine le message. Raccrocher le termine aussi.
+
+Claude rappelle le poste d'où tu l'as appelé : 201 si tu as appelé du portable, 200 du bureau. Si ce poste
+n'est pas connecté (portable hors du Wi-Fi), il sonne l'autre. Softphone sur le 201 :
+[docs/INSTALL-LXC-fr.md](docs/INSTALL-LXC-fr.md#softphone-sur-le-portable-201).
 
 ## Installation
 
