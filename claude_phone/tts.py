@@ -491,4 +491,27 @@ def prerender() -> int:
         if "{" not in v:
             render(v)
             n += 1
-    return n
+    return n + prerender_projects()
+
+
+def prerender_projects() -> int:
+    """The phrases that name a project or count something, for every project seen: the caller hears them at once
+    instead of waiting for the voice (Pocket takes 2-3 s a phrase). Already rendered ones are only touched."""
+    from . import registry
+    live = registry.all_sessions()
+    labels = {s.label: s.repo for s in live}
+    for project, _ in registry.projects():
+        labels.setdefault(project, project.split("/")[0])
+    for label, repo in labels.items():
+        said = spoken_label(label)
+        render(PHRASES["connected"].format(label=said), repo)
+        phrase("project_offline", label=said)
+        op(OPERATOR["connecting"].format(label=said))
+        op(OPERATOR["hold"].format(label=said))
+        render(PHRASES["vm_from"].format(label=said))
+    for k in range(1, 6):
+        render(PHRASES["vm_intro"].format(n=k, questions=plural(k, "question")))
+    for k in range(1, max(3, len(live)) + 1):
+        render(PHRASES["allhands_intro"].format(n=k, sessions=plural(k, "session")))
+        render(PHRASES["allhands_sent"].format(n=k, sessions=plural(k, "session")))
+    return len(labels)

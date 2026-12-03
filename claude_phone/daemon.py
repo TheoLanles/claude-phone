@@ -171,7 +171,9 @@ class Controller:
         self.ari.on_event(self.on_event)
         self.ari.on_connect.append(self.subscribe_phones)
         asyncio.create_task(self.ari.run_events())
-        await asyncio.to_thread(tts.prerender)
+        # In the background: with Pocket TTS a voice change re-renders every phrase (a few minutes), and calls
+        # must not wait for that. A phrase a call needs first is rendered then.
+        asyncio.create_task(self.prerender())
         asyncio.create_task(self.sweeper())
         await asyncio.wait_for(self.ari.connected.wait(), 30)
         await self.update_mwi()
@@ -274,9 +276,22 @@ class Controller:
         self.save_dnd()
         lg.info("phone DND %s; calls %s", "on" if on else "off", f"held ({self.hold_reason()})" if self.hold_reason() else "not held")
 
+    async def prerender(self) -> None:
+        t = time.monotonic()
+        try:
+            n = await asyncio.to_thread(tts.prerender)
+            lg.info("prerendered %d phrases in %.0f s", n, time.monotonic() - t)
+        except Exception as e:
+            lg.warning("prerender failed: %r", e)
+
     async def sweeper(self) -> None:
         missing = sweeps = 0
         while True:
+            if sweeps:  # new projects' names, in the voices they'll be heard in
+                try:
+                    await asyncio.to_thread(tts.prerender_projects)
+                except Exception as e:
+                    lg.warning("prerender failed: %r", e)
             # Only after two sweeps in a row: on wake from sleep the sweep can beat Wi-Fi reconnecting.
             warning = config.ip_warning()
             missing = missing + 1 if warning else 0

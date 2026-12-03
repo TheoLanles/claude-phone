@@ -99,3 +99,15 @@ def test_service_only_while_used_and_installed(toml, monkeypatch):
     argv = cli.SERVICES["pocket"](config.load())
     assert argv[1:] == ["serve", "--host", "127.0.0.1", "--port", "8912", "--language", "french",
                         "--default-voice", "estelle"]
+
+
+def test_project_phrases_are_rendered_ahead(toml, monkeypatch):
+    from claude_phone import registry
+    toml('language = "fr"\n')
+    said = []
+    monkeypatch.setattr(tts, "render", lambda text, repo=None, voice=None: said.append((text, voice)) or "sound:x")
+    registry.register("s1", "lemon-stand", "main", None, "/r", "tab")
+    assert tts.prerender_projects() == 2  # the session, and its project for when it is offline
+    assert ("Tu es en ligne avec lemon stand, main.", None) in said
+    assert ("Je vous passe lemon stand, main. Ne quittez pas.", tts.operator_voice()) in said
+    assert ("Tu as 2 questions en attente.", None) in said
